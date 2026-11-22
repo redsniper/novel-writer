@@ -493,6 +493,7 @@ class FakeRuntime:
         temperature: float = 0.45,
         max_tokens: int = 16000,
         timeout: float = 600.0,
+        thinking: bool = True,
         on_delta=None,
     ) -> T:
         await asyncio.sleep(0)

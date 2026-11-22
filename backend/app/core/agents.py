@@ -38,6 +38,7 @@ class Runtime(Protocol):
         temperature: float = 0.45,
         max_tokens: int = 16000,
         timeout: float = 600.0,
+        thinking: bool = True,
         on_delta: DeltaCallback | None = None,
     ) -> T: ...
 
@@ -59,7 +60,7 @@ class AgentScopeRuntime:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
 
-    def _model(self, temperature: float, max_tokens: int):
+    def _model(self, temperature: float, max_tokens: int, thinking: bool = True):
         if not self.settings.key_info.available or not self.settings.key_info.api_key:
             raise ModelUnavailable(
                 "未找到 DeepSeek API Key。请设置 DEEPSEEK_API_KEY / DEEPSEEK_API_KEY_FILE，"
@@ -75,8 +76,8 @@ class AgentScopeRuntime:
             model=self.settings.model_id,
             parameters=DeepSeekChatModel.Parameters(
                 max_tokens=max_tokens,
-                thinking_enable=True,
-                reasoning_effort="high",
+                thinking_enable=thinking,
+                reasoning_effort="high" if thinking else None,
                 temperature=temperature,
             ),
             stream=True,
@@ -85,14 +86,20 @@ class AgentScopeRuntime:
             context_size=MODEL_CONTEXT_WINDOW,
         )
 
-    async def _agent(self, system_prompt: str, temperature: float, max_tokens: int):
+    async def _agent(
+        self,
+        system_prompt: str,
+        temperature: float,
+        max_tokens: int,
+        thinking: bool = True,
+    ):
         from agentscope.agent import Agent
         from agentscope.tool import Toolkit
 
         return Agent(
             name="novel_director",
             system_prompt=system_prompt,
-            model=self._model(temperature, max_tokens),
+            model=self._model(temperature, max_tokens, thinking),
             toolkit=Toolkit(),
         )
 
@@ -106,13 +113,14 @@ class AgentScopeRuntime:
         temperature: float = 0.45,
         max_tokens: int = 16000,
         timeout: float = 600.0,
+        thinking: bool = True,
         on_delta: DeltaCallback | None = None,
     ) -> T:
         from agentscope.message import UserMsg
 
         if on_delta:
             await on_delta(f"正在生成{purpose or '内容'}…\n")
-        agent = await self._agent(system_prompt, temperature, max_tokens)
+        agent = await self._agent(system_prompt, temperature, max_tokens, thinking)
         try:
             message = await asyncio.wait_for(
                 agent.reply(

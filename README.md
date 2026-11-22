@@ -19,7 +19,7 @@ No stage advances without your confirmation. Every artifact is stored locally un
 ![书桌](docs/screenshots/library.jpg)
 
 More views: [人物工作台](docs/screenshots/characters.jpg) · [校对](docs/screenshots/proofread.jpg) ·
-[付梓](docs/screenshots/publish.jpg).
+[付梓](docs/screenshots/publish.jpg) · [真实验收作品](docs/screenshots/real-workspace.jpg).
 
 ## Stack
 
@@ -31,7 +31,9 @@ More views: [人物工作台](docs/screenshots/characters.jpg) · [校对](docs/
 - **Exports**: standard-library ZIP/XHTML for EPUB 3, ReportLab for CJK PDF, UTF-8 TXT.
 
 See [`docs/DESIGN.md`](docs/DESIGN.md) for the full architecture, API, data model and security
-notes, and [`docs/PHASES.md`](docs/PHASES.md) for the delivery plan.
+notes, [`docs/PHASES.md`](docs/PHASES.md) for the delivery plan, [`docs/REVIEW.md`](docs/REVIEW.md)
+for the independent review and fixes, and [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) for the
+acceptance record.
 
 ## Prerequisites
 
@@ -54,6 +56,7 @@ uv venv --python 3.12 .venv
 
 # Node environment (project-local)
 cd desktop
+export ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
 npm install --include=dev   # a global npm omit=dev is overridden explicitly
 cd ..
 ```

@@ -1528,8 +1528,9 @@ class NovelService:
                 schema=ProofreadOutput,
                 purpose=f"第{number}章校对",
                 temperature=0.35,
-                max_tokens=64000,
-                timeout=1200,
+                max_tokens=20000,
+                timeout=900,
+                thinking=False,
             )
             output.revised_text = normalize_prose(output.revised_text)
             issues = validate_proofread(output, chapter.word_count, state.language)
@@ -1543,8 +1544,9 @@ class NovelService:
                     schema=ProofreadOutput,
                     purpose=f"第{number}章校对修订",
                     temperature=0.25,
-                    max_tokens=64000,
-                    timeout=1200,
+                    max_tokens=20000,
+                    timeout=900,
+                    thinking=False,
                 )
                 repaired.revised_text = normalize_prose(repaired.revised_text)
                 issues = validate_proofread(

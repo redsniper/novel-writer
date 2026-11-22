@@ -79,7 +79,7 @@ Each phase is a vertical, reviewable increment. The cycle is mandatory:
 - Tests: simulate restart mid-job, large 40-chapter project fixture, truncated/corrupt artifact.
 - **Exit**: kill app during generation, relaunch, resume without context bloat; commit.
 
-## Phase 8 — Acceptance, packaging polish, docs 🟡 in progress 🟡 in progress
+## Phase 8 — Acceptance, packaging polish, docs ✅ 🟡 in progress
 
 - Real-API acceptance novel (5 chapters) through all stages, proofread, three formats.
 - Electron dev launcher; production renderer build; optional mac `.app` packaging spike.
@@ -96,14 +96,14 @@ Each phase is a vertical, reviewable increment. The cycle is mandatory:
 
 ## Delivery status (2026-11-22)
 
-Phases 0–7 are implemented and verified. Phase 8 is in progress: the deterministic Electron
-blackbox passes end-to-end, the independent review findings are fixed, and the real five-chapter
-acceptance novel is being proofread/exported. Packaging beyond the local Electron launcher
-remains explicitly out of scope for this delivery.
+All phases are implemented and verified. The deterministic Electron blackbox passes
+end-to-end; the independent review findings are fixed; the real five-chapter acceptance novel
+《灯熄之前》 has been proofread, exported to TXT/PDF/EPUB, and confirmed as published. Packaging
+beyond the local Electron launcher remains explicitly out of scope for this delivery.
 
 ## Delivery status (2026-11-22)
 
-Phases 0–7 are implemented and verified. Phase 8 is in progress: the deterministic Electron
-blackbox passes end-to-end, the independent review findings are fixed, and the real five-chapter
-acceptance novel is being proofread/exported. Packaging beyond the local Electron launcher
-remains explicitly out of scope for this delivery.
+All phases are implemented and verified. The deterministic Electron blackbox passes
+end-to-end; the independent review findings are fixed; the real five-chapter acceptance novel
+《灯熄之前》 has been proofread, exported to TXT/PDF/EPUB, and confirmed as published. Packaging
+beyond the local Electron launcher remains explicitly out of scope for this delivery.
