@@ -1,0 +1,183 @@
+"""AgentScope runtime and a deterministic fake runtime.
+
+A fresh Agent is constructed for every model call. Project memory lives in the
+canonical files, not in a long-lived agent context, which makes resume cheap.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from typing import Protocol, TypeVar
+
+from pydantic import BaseModel
+
+from ..config import MODEL_CONTEXT_WINDOW, Settings, sanitize_error
+from .prompts import BANNED_PHRASES  # noqa: F401  (kept near prompt policy)
+
+T = TypeVar("T", bound=BaseModel)
+DeltaCallback = Callable[[str], Awaitable[None]]
+
+
+class ModelUnavailable(RuntimeError):
+    """The model cannot be called; the message is safe to show to the user."""
+
+
+class ModelError(RuntimeError):
+    """A model call failed after retries."""
+
+
+class Runtime(Protocol):
+    async def structured(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        schema: type[T],
+        purpose: str = "",
+        temperature: float = 0.45,
+        max_tokens: int = 16000,
+        timeout: float = 600.0,
+        on_delta: DeltaCallback | None = None,
+    ) -> T: ...
+
+    async def chat(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float = 0.65,
+        max_tokens: int = 4000,
+        timeout: float = 300.0,
+        on_delta: DeltaCallback | None = None,
+    ) -> str: ...
+
+
+class AgentScopeRuntime:
+    """Production runtime backed by AgentScope 2.0 + DeepSeek."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+
+    def _model(self, temperature: float, max_tokens: int):
+        if not self.settings.key_info.available or not self.settings.key_info.api_key:
+            raise ModelUnavailable(
+                "未找到 DeepSeek API Key。请设置 DEEPSEEK_API_KEY / DEEPSEEK_API_KEY_FILE，"
+                "或把 key 放到 ~/.deepseek-api-key.txt 后重启应用。"
+            )
+        # Imports are local so health/list endpoints stay fast and testable
+        # without loading the model stack.
+        from agentscope.credential import DeepSeekCredential
+        from agentscope.model import DeepSeekChatModel
+
+        return DeepSeekChatModel(
+            credential=DeepSeekCredential(api_key=self.settings.key_info.api_key),
+            model=self.settings.model_id,
+            parameters=DeepSeekChatModel.Parameters(
+                max_tokens=max_tokens,
+                thinking_enable=True,
+                reasoning_effort="high",
+                temperature=temperature,
+            ),
+            stream=True,
+            max_retries=3,
+            retry_delay=1.5,
+            context_size=MODEL_CONTEXT_WINDOW,
+        )
+
+    async def _agent(self, system_prompt: str, temperature: float, max_tokens: int):
+        from agentscope.agent import Agent
+        from agentscope.tool import Toolkit
+
+        return Agent(
+            name="novel_director",
+            system_prompt=system_prompt,
+            model=self._model(temperature, max_tokens),
+            toolkit=Toolkit(),
+        )
+
+    async def structured(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        schema: type[T],
+        purpose: str = "",
+        temperature: float = 0.45,
+        max_tokens: int = 16000,
+        timeout: float = 600.0,
+        on_delta: DeltaCallback | None = None,
+    ) -> T:
+        from agentscope.message import UserMsg
+
+        if on_delta:
+            await on_delta(f"正在生成{purpose or '内容'}…\n")
+        agent = await self._agent(system_prompt, temperature, max_tokens)
+        try:
+            message = await asyncio.wait_for(
+                agent.reply(
+                    UserMsg("user", user_prompt),
+                    structured_schema=schema,
+                ),
+                timeout=timeout,
+            )
+        except TimeoutError as exc:
+            raise ModelError(
+                f"{purpose or '模型'}超时，请稍后重试或缩短篇幅。"
+            ) from exc
+        except ModelUnavailable:
+            raise
+        except Exception as exc:  # AgentScope/provider exceptions vary
+            raise ModelError(sanitize_error(exc)) from exc
+        data = message.structured_output
+        if not data:
+            raise ModelError(
+                f"模型没有返回符合「{purpose or schema.__name__}」结构的结果。"
+            )
+        try:
+            return schema.model_validate(data)
+        except Exception as exc:
+            raise ModelError(f"结构化结果校验失败：{sanitize_error(exc)}") from exc
+
+    async def chat(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float = 0.65,
+        max_tokens: int = 4000,
+        timeout: float = 300.0,
+        on_delta: DeltaCallback | None = None,
+    ) -> str:
+        from agentscope.event import TextBlockDeltaEvent
+        from agentscope.message import UserMsg
+
+        agent = await self._agent(system_prompt, temperature, max_tokens)
+        final_text = ""
+        try:
+
+            async def _run() -> None:
+                nonlocal final_text
+                async for event in agent.reply_stream(
+                    UserMsg("user", user_prompt), yield_final_msg=True
+                ):
+                    if isinstance(event, TextBlockDeltaEvent):
+                        if on_delta:
+                            await on_delta(event.delta)
+                    elif hasattr(event, "get_text_content"):
+                        final_text = event.get_text_content() or final_text
+
+            await asyncio.wait_for(_run(), timeout=timeout)
+        except TimeoutError as exc:
+            raise ModelError("对话超时，请重试。") from exc
+        except Exception as exc:
+            raise ModelError(sanitize_error(exc)) from exc
+        return final_text.strip()
+
+
+def make_runtime(settings: Settings) -> Runtime:
+    if settings.fake_llm:
+        from .fake_runtime import FakeRuntime
+
+        return FakeRuntime()
+    return AgentScopeRuntime(settings)

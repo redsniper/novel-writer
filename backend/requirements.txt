@@ -1,0 +1,12 @@
+# Python 3.12. cryptography is pinned: 49+ has no x86_64 macOS wheel on this host.
+agentscope==2.0.12
+cryptography==48.0.0
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+sse-starlette==3.7.0
+reportlab==5.1.0
+pypdf==7.1.1
+httpx==0.28.1
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pytest-cov==7.1.0

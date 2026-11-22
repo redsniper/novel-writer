@@ -1,2 +1,27 @@
+# Python
 .venv/
+.python/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Node / Electron
+node_modules/
+desktop/dist/
+desktop/release/
+desktop/.vite/
+*.log
+
+# Runtime data and scratch (sessions, exports, model logs)
 .temp/
+
+# Local credentials / environment
+.env
+.env.*
+!.env.example
+
+# OS
+.DS_Store
