@@ -99,6 +99,11 @@ def test_full_pipeline_exports_and_resume(client: TestClient, settings: Settings
             f"/api/sessions/{sid}/chapters/{number}/accept-proof", headers=HEADERS
         )
         assert response.status_code == 200, response.text
+        if number == 1:
+            again = client.post(
+                f"/api/sessions/{sid}/chapters/{number}/accept-proof", headers=HEADERS
+            )
+            assert again.status_code == 200, again.text
     assert (
         client.post(
             f"/api/sessions/{sid}/stages/proofread/approve", headers=HEADERS
@@ -115,8 +120,15 @@ def test_full_pipeline_exports_and_resume(client: TestClient, settings: Settings
 
     state = client.get(f"/api/sessions/{sid}", headers=HEADERS).json()["state"]
     assert state["stage"] == "publish"
-    assert state["stages"]["publish"]["status"] == "approved"
+    assert state["stages"]["publish"]["status"] == "review"
     assert len(state["exports"]) == 3
+    # Completion requires an explicit confirmation after saving the file.
+    approved = client.post(
+        f"/api/sessions/{sid}/stages/publish/approve", headers=HEADERS
+    )
+    assert approved.status_code == 200, approved.text
+    state = approved.json()["state"]
+    assert state["stages"]["publish"]["status"] == "approved"
 
     # Download is authenticated and path-safe.
     assert client.get(f"/api/sessions/{sid}/exports/雾港来信.txt").status_code == 401
@@ -304,3 +316,68 @@ def test_generating_stage_is_recovered_as_failed(client: TestClient):
     refreshed = client.get(f"/api/sessions/{sid}", headers=HEADERS).json()["state"]
     assert refreshed["stages"]["ideas"]["status"] == "failed"
     assert "中断" in refreshed["stages"]["ideas"]["error"]
+
+
+def test_rewriting_an_earlier_chapter_invalidates_downstream_chapters(
+    client: TestClient,
+):
+    sid = create_project(client)
+    run_job(
+        client,
+        sid,
+        "POST",
+        f"/api/sessions/{sid}/intake",
+        json={"message": "六章悬疑故事，成年读者。"},
+    )
+    assert (
+        client.post(
+            f"/api/sessions/{sid}/stages/ideas/approve", headers=HEADERS
+        ).status_code
+        == 200
+    )
+    for stage in ["overview", "characters", "outline"]:
+        run_job(
+            client,
+            sid,
+            "POST",
+            f"/api/sessions/{sid}/stages/{stage}/generate",
+            json={"feedback": ""},
+        )
+        assert (
+            client.post(
+                f"/api/sessions/{sid}/stages/{stage}/approve", headers=HEADERS
+            ).status_code
+            == 200
+        )
+    for number in range(1, 7):
+        run_job(
+            client,
+            sid,
+            "POST",
+            f"/api/sessions/{sid}/chapters/{number}/generate",
+            json={"feedback": ""},
+        )
+    assert (
+        client.post(
+            f"/api/sessions/{sid}/stages/chapters/approve", headers=HEADERS
+        ).status_code
+        == 200
+    )
+
+    assert (
+        client.post(
+            f"/api/sessions/{sid}/stages/chapters/reopen", headers=HEADERS
+        ).status_code
+        == 200
+    )
+    run_job(
+        client,
+        sid,
+        "POST",
+        f"/api/sessions/{sid}/chapters/2/generate",
+        json={"feedback": "重写第二章"},
+    )
+    stale = client.post(f"/api/sessions/{sid}/stages/chapters/approve", headers=HEADERS)
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "INPUTS_CHANGED"
+    assert "3" in stale.json()["detail"]

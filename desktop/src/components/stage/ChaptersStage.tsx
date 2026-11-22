@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ChapterDraft, OutlineBundle } from "../../lib/types";
-import { api, ApiError } from "../../lib/api";
+import { api } from "../../lib/api";
 import { countWords, cx, formatNumber } from "../../lib/format";
 import { Button, EmptyState, Field, TextArea, TextInput } from "../ui";
 import { GenerationNotice } from "./StageShared";
@@ -38,8 +38,8 @@ export function ChaptersStage({
         if (cancelled) return;
         setOutline(value);
         if (selected === null) {
-          const first = value.chapters.find((item) => item.number === nextPlanned?.number);
-          setSelected(first?.number ?? value.chapters[0]?.number ?? 1);
+          const first = value?.chapters.find((item) => item.number === nextPlanned?.number);
+          setSelected(first?.number ?? value?.chapters[0]?.number ?? 1);
         }
       })
       .catch(() => {
@@ -75,18 +75,13 @@ export function ChaptersStage({
       .then((value) => {
         if (!cancelled) {
           setChapter(value);
-          setText(value.text);
+          setText(value?.text ?? "");
           setDirty(false);
         }
       })
       .catch((error) => {
         if (cancelled) return;
-        if (error instanceof ApiError && error.status === 404) {
-          setChapter(null);
-          setText("");
-        } else {
-          notify(error instanceof Error ? error.message : "读取章节失败。", "error");
-        }
+        notify(error instanceof Error ? error.message : "读取章节失败。", "error");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -125,10 +120,12 @@ export function ChaptersStage({
   }
 
   async function generate(number: number) {
+    if (dirty && !window.confirm("当前章节有未保存的修改，生成新稿会丢弃它们。继续吗？")) return;
     const meta = session.chapter_index.find((item) => item.number === number);
     if (meta && meta.status !== "planned") {
       if (!window.confirm(`第 ${number} 章已经写过，重新生成会覆盖当前稿。继续吗？`)) return;
     }
+    if (dirty) setDirty(false);
     const job = await actions.generateChapter(number, feedback);
     if (job) setFeedback("");
   }

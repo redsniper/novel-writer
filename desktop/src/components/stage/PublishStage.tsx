@@ -57,7 +57,11 @@ export function PublishStage({
       const path = await saveExportFile(result, session.id);
       if (path) {
         setLastSaved(path);
-        notify(`已保存到 ${path}`, "success");
+        if (!complete) {
+          await actions.approve("publish");
+        } else {
+          notify(`已保存到 ${path}`, "success");
+        }
       }
     } catch (error) {
       notify(error instanceof Error ? error.message : "保存导出文件失败。", "error");

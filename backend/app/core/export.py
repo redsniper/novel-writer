@@ -7,6 +7,7 @@ sanitized and exports are recorded in project state.
 from __future__ import annotations
 
 import html
+import os
 import re
 import uuid
 import zipfile
@@ -375,14 +376,23 @@ def render_book(
         raise ValueError("没有可导出的章节。")
     filename = export_filename(state, fmt)
     path = store.export_path(state.id, filename)
-    if fmt == "txt":
-        path.write_text(render_txt(state, overview, ordered), encoding="utf-8")
-    elif fmt == "pdf":
-        render_pdf(path, state, overview, ordered)
-    elif fmt == "epub":
-        render_epub(path, state, overview, ordered)
-    else:
-        raise ValueError(f"不支持的格式: {fmt}")
+    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        if fmt == "txt":
+            temp.write_text(render_txt(state, overview, ordered), encoding="utf-8")
+        elif fmt == "pdf":
+            render_pdf(temp, state, overview, ordered)
+        elif fmt == "epub":
+            render_epub(temp, state, overview, ordered)
+        else:
+            raise ValueError(f"不支持的格式: {fmt}")
+        os.replace(temp, path)
+    finally:
+        if temp.exists():
+            try:
+                temp.unlink()
+            except OSError:
+                pass
     return ExportRecord(
         format=fmt,  # type: ignore[arg-type]
         filename=filename,

@@ -57,7 +57,6 @@ from .stages import (
     ensure_stages,
     mark_failed,
     mark_generating,
-    mark_publish_done,
     mark_review,
     recompute_metrics,
     reopen_stage,
@@ -421,9 +420,10 @@ class NovelService:
             f"|characters:{state.stages['characters'].revision}"
         )
 
-    @staticmethod
-    def _chapter_signature(state: ProjectState) -> str:
-        return f"outline:{state.stages['outline'].revision}"
+    def _chapter_signature(self, state: ProjectState, number: int) -> str:
+        previous = self.store.load_chapter(state.id, number - 1) if number > 1 else None
+        previous_revision = previous.draft_revision if previous else 0
+        return f"outline:{state.stages['outline'].revision}|prev:{previous_revision}"
 
     def _assert_signature(self, state: ProjectState, stage: str) -> None:
         expected = {
@@ -1054,14 +1054,19 @@ class NovelService:
                 for plan in outline.chapters
                 if self.store.load_chapter(session_id, plan.number) is None
             ]
-            current_signature = self._chapter_signature(state)
-            stale = [
-                plan.number
-                for plan in outline.chapters
-                if (chapter := self.store.load_chapter(session_id, plan.number))
-                and chapter.source_signature
-                and chapter.source_signature != current_signature
-            ]
+            stale: list[int] = []
+            for plan in outline.chapters:
+                chapter = self.store.load_chapter(session_id, plan.number)
+                if chapter is None or not chapter.source_signature:
+                    continue
+                expected = self._chapter_signature(state, plan.number)
+                if "|prev:" not in chapter.source_signature:
+                    # Pre-release projects used the old outline-only signature.
+                    # Migrate in place; future edits use the full chain.
+                    chapter.source_signature = expected
+                    self.store.save_chapter(session_id, chapter)
+                elif chapter.source_signature != expected:
+                    stale.append(plan.number)
             if stale:
                 raise AppError(
                     "章纲在上次写作后发生了变更，部分章节需要重写。",
@@ -1281,7 +1286,8 @@ class NovelService:
                 word_count=count_words(output.text, state.language),
                 status="drafted",
                 revision=(existing.revision + 1) if existing else 1,
-                source_signature=self._chapter_signature(state),
+                draft_revision=(existing.draft_revision + 1) if existing else 1,
+                source_signature=self._chapter_signature(state, number),
                 updated_at=utc_now(),
                 warnings=[i.message for i in issues],
             )
@@ -1360,9 +1366,13 @@ class NovelService:
             word_count=words,
             status="drafted",
             revision=(existing.revision + 1) if existing else 1,
-            source_signature=self._chapter_signature(state),
+            draft_revision=(existing.draft_revision + 1) if existing else 1,
+            source_signature=self._chapter_signature(state, number),
+            ledger_stale=bool(existing),
             updated_at=utc_now(),
-            warnings=["手动编辑后，建议重新校对以更新连续性记录。"] if existing else [],
+            warnings=["手动编辑后，摘要与连续性记录已标记为待更新。"]
+            if existing
+            else [],
         )
         self.store.delete_proof(session_id, number)
         self.store.save_chapter(session_id, chapter)
@@ -1599,47 +1609,69 @@ class NovelService:
             raise AppError(
                 "没有可接受的校对稿。", status_code=404, code="PROOF_NOT_FOUND"
             )
-        if proof.accepted:
-            raise AppError(
-                "这份校对稿已经接受。", status_code=409, code="PROOF_ALREADY_ACCEPTED"
+
+        # Idempotent commit: files can be written in either order on retry.
+        if proof.accepted and chapter.text == proof.revised_text:
+            return self._finalize_proof_state(state, chapter)
+
+        if chapter.text != proof.revised_text:
+            updated = ChapterDraft(
+                **chapter.model_dump(
+                    exclude={
+                        "text",
+                        "word_count",
+                        "status",
+                        "revision",
+                        "updated_at",
+                        "warnings",
+                    }
+                ),
+                text=proof.revised_text,
+                word_count=count_words(proof.revised_text, state.language),
+                status="approved",
+                revision=chapter.revision + 1,
+                updated_at=utc_now(),
+                warnings=(
+                    chapter.warnings + [f"已接受校对稿：{proof.change_summary[:100]}"]
+                ),
             )
+            # Apply the prose before marking the proof accepted. A crash in
+            # between is recovered by the idempotent branch above.
+            self.store.save_chapter(session_id, updated)
+        else:
+            updated = chapter
+            if updated.status != "approved" or updated.text != proof.revised_text:
+                updated = ChapterDraft(
+                    **updated.model_dump(
+                        exclude={"status", "revision", "updated_at", "warnings"}
+                    ),
+                    status="approved",
+                    revision=updated.revision + 1,
+                    updated_at=utc_now(),
+                    warnings=(updated.warnings + ["校对稿已应用"]),
+                )
+                self.store.save_chapter(session_id, updated)
+
         proof.accepted = True
         self.store.save_proof(session_id, proof)
-        updated = ChapterDraft(
-            **chapter.model_dump(
-                exclude={
-                    "text",
-                    "word_count",
-                    "status",
-                    "revision",
-                    "updated_at",
-                    "warnings",
-                }
-            ),
-            text=proof.revised_text,
-            word_count=count_words(proof.revised_text, state.language),
-            status="approved",
-            revision=chapter.revision + 1,
-            updated_at=utc_now(),
-            warnings=(
-                chapter.warnings + [f"已接受校对稿：{proof.change_summary[:100]}"]
-            ),
-        )
-        self.store.save_chapter(session_id, updated)
-        async with self._lock(session_id):
-            state = self.get_state(session_id)
-            meta = next((m for m in state.chapter_index if m.number == number), None)
-            if meta:
-                meta.status = "approved"
-                meta.word_count = updated.word_count
-                meta.revision = updated.revision
-                meta.updated_at = updated.updated_at
-                meta.proofread_accepted = True
-            recompute_metrics(state)
-            mark_review(state, "proofread")
-            self.store.save_state(state)
-        outline = self.store.load_outline(session_id)
-        self.wiki.sync_chapter(state, updated, outline)
+        return self._finalize_proof_state(state, updated)
+
+    def _finalize_proof_state(
+        self, state: ProjectState, chapter: ChapterDraft
+    ) -> ProjectState:
+        number = chapter.number
+        meta = next((m for m in state.chapter_index if m.number == number), None)
+        if meta:
+            meta.status = "approved"
+            meta.word_count = chapter.word_count
+            meta.revision = chapter.revision
+            meta.updated_at = chapter.updated_at
+            meta.proofread_accepted = True
+        recompute_metrics(state)
+        mark_review(state, "proofread")
+        self.store.save_state(state)
+        outline = self.store.load_outline(state.id)
+        self.wiki.sync_chapter(state, chapter, outline)
         self.wiki.append_log(state, "accept_proof", f"第{number}章", ["用户接受校对稿"])
         self._publish_state(state)
         return state
@@ -1674,7 +1706,12 @@ class NovelService:
         state.exports = [e for e in state.exports if e.filename != record.filename]
         state.exports.append(record)
         state.touch()
-        mark_publish_done(state)
+        publish = state.stages["publish"]
+        if publish.status != "approved":
+            # Completion is confirmed by the UI after the user actually saves
+            # the file, not merely because a staging export was rendered.
+            publish.status = "review"
+            publish.updated_at = utc_now()
         self.store.save_state(state)
         self.wiki.append_log(
             state,

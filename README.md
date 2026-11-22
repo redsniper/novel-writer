@@ -16,6 +16,11 @@ The workflow is deliberately gated:
 No stage advances without your confirmation. Every artifact is stored locally under
 `.temp/sessions/<session_id>/`; only model requests leave the machine.
 
+![书桌](docs/screenshots/library.jpg)
+
+More views: [人物工作台](docs/screenshots/characters.jpg) · [校对](docs/screenshots/proofread.jpg) ·
+[付梓](docs/screenshots/publish.jpg).
+
 ## Stack
 
 - **Backend**: Python 3.12, [AgentScope 2.0.12](https://docs.agentscope.io/en/versions/2.0.12),

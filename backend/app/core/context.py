@@ -61,6 +61,8 @@ def previous_summary(chapters: list[ChapterDraft], number: int) -> str:
     chapter = next((c for c in chapters if c.number == number - 1), None)
     if not chapter:
         return ""
+    if chapter.ledger_stale:
+        return f"第{chapter.number}章《{chapter.title}》经手动修改，摘要待更新；请以结尾原文为准。"
     return f"第{chapter.number}章《{chapter.title}》：{chapter.summary}"
 
 
@@ -155,6 +157,8 @@ def continuity_slice(
         lines += ["", "连续性事实："] + [f"- {f}" for f in facts[-max_facts:]]
     states: list[str] = []
     for chapter in prior[-4:]:
+        if chapter.ledger_stale:
+            continue
         for state in chapter.character_states:
             states.append(f"第{chapter.number}章末：{state}")
     if states:
@@ -165,6 +169,12 @@ def continuity_slice(
 def chapter_digest(chapters: list[ChapterDraft], max_chars: int = 16_000) -> str:
     lines: list[str] = []
     for chapter in chapters:
+        if chapter.ledger_stale:
+            lines.append(
+                f"第{chapter.number}章《{chapter.title}》 [{chapter.word_count}字]\n"
+                "（本章经手动修改，摘要、事实与章末状态待更新）"
+            )
+            continue
         lines.append(
             f"第{chapter.number}章《{chapter.title}》 [{chapter.word_count}字]\n"
             f"摘要：{chapter.summary}\n"
@@ -202,11 +212,7 @@ def build_chapter_context(
     selected = cast_slice(characters, [plan.pov, *plan.characters])
     names = [c.name for c in selected.characters]
     continuity = continuity_slice(chapters, plan.number, names)
-    prev_summary = (
-        f"第{previous_chapter.number}章《{previous_chapter.title}》：{previous_chapter.summary}"
-        if previous_chapter
-        else ""
-    )
+    prev_summary = previous_summary(chapters, plan.number) if previous_chapter else ""
     prev_tail = (
         trim_text(previous_chapter.text, 650, keep_tail=True)
         if previous_chapter

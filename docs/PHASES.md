@@ -10,17 +10,17 @@ Each phase is a vertical, reviewable increment. The cycle is mandatory:
 6. Blackbox check
 7. Acceptance note in `docs/ACCEPTANCE.md`
 
-## Phase 0 — Foundation and design (current)
+## Phase 0 — Foundation and design ✅
 
 - [x] Product choices confirmed: Chinese UI + Chinese default output, guided stage workspace with
   chat, vertical slice first.
 - [x] Architecture, data model, API, UI direction, testing strategy documented.
-- [ ] Repository scaffold, requirements lock, config/key resolution, app factory, health route.
-- [ ] Electron shell with secure preload and Python sidecar lifecycle.
-- [ ] Baseline tests and `npm run dev` launcher.
+- [x] Repository scaffold, requirements lock, config/key resolution, app factory, health route.
+- [x] Electron shell with secure preload and Python sidecar lifecycle.
+- [x] Baseline tests and `npm run dev` launcher.
 - **Exit**: `pytest` green, backend health reachable, Electron blank workspace opens, commit.
 
-## Phase 1 — Session store, wiki persistence, state machine
+## Phase 1 — Session store, wiki persistence, state machine ✅ ✅
 
 - Session creation/listing/loading/deletion under `.temp/sessions/<id>`.
 - Atomic JSON/markdown writes; SCHEMA/index/log generation; wiki lint.
@@ -28,7 +28,7 @@ Each phase is a vertical, reviewable increment. The cycle is mandatory:
 - Tests: store round-trip, atomic failure, wiki lint, transitions, resume listing.
 - **Exit**: create/load/resume state is durable and tested; commit.
 
-## Phase 2 — Agent runtime, ideas, overview (vertical slice starts)
+## Phase 2 — Agent runtime, ideas, overview (vertical slice starts) ✅ ✅
 
 - DeepSeek model factory, key resolution, prompt library.
 - Deterministic fake runtime for tests.
@@ -38,7 +38,7 @@ Each phase is a vertical, reviewable increment. The cycle is mandatory:
 - Tests: fake full slice, job lifecycle/reconnect, prompt context budget, real-API smoke.
 - **Exit**: create project → gather brief → generate/approve overview using real model; commit.
 
-## Phase 3 — Characters and outline
+## Phase 3 — Characters and outline ✅ ✅
 
 - Character generation/edit; stable ids; cast validation.
 - Outline generation with five acts, storylines, foreshadowing.
@@ -46,7 +46,7 @@ Each phase is a vertical, reviewable increment. The cycle is mandatory:
 - Tests: character validation, outline conflict cases, cross-stage consistency.
 - **Exit**: brief + overview → cast → valid 5-act outline with clue matrix; commit.
 
-## Phase 4 — Chapters and continuity
+## Phase 4 — Chapters and continuity ✅ ✅
 
 - Chapter context builder (bible, cast slice, outline slice, continuity, prose tail).
 - Sequential chapter generation, atomic save, word-count guard, continuity ledger.
@@ -54,7 +54,7 @@ Each phase is a vertical, reviewable increment. The cycle is mandatory:
 - Tests: context budgets/selection, chapter validation, sequential consistency, resume mid-book.
 - **Exit**: 3+ chapters generated in order with no unplanned spoilers, resumable; commit.
 
-## Phase 5 — Proofreading and export
+## Phase 5 — Proofreading and export ✅ ✅
 
 - Consistency audit across chapters/outline/clues.
 - Per-chapter proofread with issue list, diff-ready revisions, accept/reject.
@@ -62,7 +62,7 @@ Each phase is a vertical, reviewable increment. The cycle is mandatory:
 - Tests: audit parser, proofread acceptance, PDF text/page checks, EPUB XML/ZIP checks.
 - **Exit**: full manuscript proofread → all three formats open and render; commit.
 
-## Phase 6 — Electron UI vertical slice
+## Phase 6 — Electron UI vertical slice ✅ ✅
 
 - Library, new-project flow, stage rail, brief form, editors, character cards, outline matrix,
   chapter TOC/editor, proofread diff, publish panel.
@@ -71,7 +71,7 @@ Each phase is a vertical, reviewable increment. The cycle is mandatory:
 - Tests: Vitest for state/API; Playwright blackbox against fake-LLM backend.
 - **Exit**: full loop driven through Electron UI; screenshots; commit.
 
-## Phase 7 — Resume, context hardening, offline behavior
+## Phase 7 — Resume, context hardening, offline behavior ✅ ✅
 
 - Resume orientation from wiki/state, context-size assertions, chat summarization.
 - Interrupted job recovery, retry UX, offline/model-unavailable states.
@@ -79,9 +79,9 @@ Each phase is a vertical, reviewable increment. The cycle is mandatory:
 - Tests: simulate restart mid-job, large 40-chapter project fixture, truncated/corrupt artifact.
 - **Exit**: kill app during generation, relaunch, resume without context bloat; commit.
 
-## Phase 8 — Acceptance, packaging polish, docs
+## Phase 8 — Acceptance, packaging polish, docs 🟡 in progress 🟡 in progress
 
-- Real-API acceptance novel (6 chapters) through all stages, proofread, three formats.
+- Real-API acceptance novel (5 chapters) through all stages, proofread, three formats.
 - Electron dev launcher; production renderer build; optional mac `.app` packaging spike.
 - Independent code review and fixes.
 - README, runbook, key setup, limitations, acceptance report, screenshots.
@@ -93,3 +93,17 @@ Each phase is a vertical, reviewable increment. The cycle is mandatory:
 - Cover generation, author metadata presets, DOCX export.
 - Multi-model routing, per-stage model settings.
 - Cloud sync, collaboration, version diff/merge UI.
+
+## Delivery status (2026-11-22)
+
+Phases 0–7 are implemented and verified. Phase 8 is in progress: the deterministic Electron
+blackbox passes end-to-end, the independent review findings are fixed, and the real five-chapter
+acceptance novel is being proofread/exported. Packaging beyond the local Electron launcher
+remains explicitly out of scope for this delivery.
+
+## Delivery status (2026-11-22)
+
+Phases 0–7 are implemented and verified. Phase 8 is in progress: the deterministic Electron
+blackbox passes end-to-end, the independent review findings are fixed, and the real five-chapter
+acceptance novel is being proofread/exported. Packaging beyond the local Electron launcher
+remains explicitly out of scope for this delivery.

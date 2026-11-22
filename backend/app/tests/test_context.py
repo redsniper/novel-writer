@@ -126,3 +126,40 @@ def test_trim_text_and_chat_history():
     messages = [ChatMessage(role="user", content=f"问题{i}") for i in range(20)]
     text = chat_history(messages, limit=4)
     assert "问题16" in text and "问题0" not in text
+
+
+def test_large_book_context_stays_budgeted():
+    from backend.app.core.fake_runtime import _characters, _outline, _overview
+
+    state, _, _, _, _ = make_data()
+    state.brief.target_words = 120000
+    state.brief.chapter_count = 40
+    overview = _overview(state.brief)
+    cast = _characters(state.brief)
+    outline = _outline(state.brief)
+    chapters = []
+    for plan in outline.chapters[:-1]:
+        chapters.append(
+            ChapterDraft(
+                number=plan.number,
+                title=plan.title,
+                text="正文段落。" * 800,
+                summary="这一章的摘要。" * 40,
+                continuity_facts=[f"第{plan.number}章事实：" + "很长的连续性记录。" * 6]
+                * 6,
+                character_states=[f"人物状态 {plan.number} " + "仍在雾港。" * 5] * 4,
+                word_count=3200,
+            )
+        )
+    last_plan = outline.chapters[-1]
+    ctx = build_chapter_context(
+        state=state,
+        overview=overview,
+        characters=cast,
+        outline=outline,
+        plan=last_plan,
+        chapters=chapters,
+        previous_chapter=chapters[-1],
+    )
+    assert ctx.char_count <= 24_000
+    assert len(ctx.previous_tail) <= 700

@@ -56,6 +56,16 @@ export function Library({
       </div>
 
       <main className="library">
+        {!config?.fake_llm && config && !config.key.available && (
+          <div className="setup-banner">
+            <strong>还没有找到 DeepSeek API Key</strong>
+            <span>
+              设置 <code>DEEPSEEK_API_KEY</code>，或把 key 放到
+              <code> ~/.deepseek-api-key.txt</code>，然后重启应用。凭据不会写入项目。
+            </span>
+            <button className="text-link" onClick={() => setAbout(true)}>查看设置</button>
+          </div>
+        )}
         <section className="library-hero">
           <div className="hero-copy">
             <div className="eyebrow">A DESK FOR LONG STORIES</div>
@@ -177,7 +187,7 @@ export function Library({
                             {project.written_chapters}/{project.planned_chapters || "—"} 章
                           </span>
                           <span className="book-card__resume">
-                            继续写 <Icon name="chevron" size={14} />
+                            {project.complete ? "查看成书" : "继续写"} <Icon name="chevron" size={14} />
                           </span>
                         </div>
                       </div>

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from ..core.errors import AppError
 from ..core.schemas import (
     CharacterBundle,
     OutlineBundle,
@@ -51,6 +52,16 @@ async def require_token(
 
 def services(request: Request):
     return request.app.state.services
+
+
+def _optional(call):
+    """Return None instead of 404 for a not-yet-created artifact."""
+    try:
+        return call()
+    except AppError as exc:
+        if exc.status_code == 404:
+            return None
+        raise
 
 
 # ---------------------------------------------------------------------------
@@ -263,16 +274,16 @@ async def save_outline(
 async def get_artifact(
     session_id: str, kind: str, request: Request, _: None = Depends(require_token)
 ):
-    value = services(request).get_artifact(session_id, kind)
-    return {"kind": kind, "artifact": value.model_dump(mode="json")}
+    value = _optional(lambda: services(request).get_artifact(session_id, kind))
+    return {"kind": kind, "artifact": value.model_dump(mode="json") if value else None}
 
 
 @router.get("/sessions/{session_id}/outline")
 async def get_outline(
     session_id: str, request: Request, _: None = Depends(require_token)
 ):
-    outline = services(request).get_outline(session_id)
-    return {"outline": outline.model_dump(mode="json")}
+    outline = _optional(lambda: services(request).get_outline(session_id))
+    return {"outline": outline.model_dump(mode="json") if outline else None}
 
 
 @router.get("/sessions/{session_id}/chapters")
@@ -297,24 +308,24 @@ async def list_chapters(
 async def get_chapter(
     session_id: str, number: int, request: Request, _: None = Depends(require_token)
 ):
-    chapter = services(request).get_chapter(session_id, number)
-    return {"chapter": chapter.model_dump(mode="json")}
+    chapter = _optional(lambda: services(request).get_chapter(session_id, number))
+    return {"chapter": chapter.model_dump(mode="json") if chapter else None}
 
 
 @router.get("/sessions/{session_id}/chapters/{number}/proof")
 async def get_proof(
     session_id: str, number: int, request: Request, _: None = Depends(require_token)
 ):
-    proof = services(request).get_proof(session_id, number)
-    return {"proof": proof.model_dump(mode="json")}
+    proof = _optional(lambda: services(request).get_proof(session_id, number))
+    return {"proof": proof.model_dump(mode="json") if proof else None}
 
 
 @router.get("/sessions/{session_id}/audit")
 async def get_audit(
     session_id: str, request: Request, _: None = Depends(require_token)
 ):
-    audit = services(request).get_audit(session_id)
-    return {"audit": audit.model_dump(mode="json")}
+    audit = _optional(lambda: services(request).get_audit(session_id))
+    return {"audit": audit.model_dump(mode="json") if audit else None}
 
 
 # ---------------------------------------------------------------------------

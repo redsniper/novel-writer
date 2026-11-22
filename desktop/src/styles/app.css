@@ -223,6 +223,31 @@ code,
   flex: 1;
 }
 
+.setup-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid rgba(168, 135, 79, 0.35);
+  border-left: 2px solid var(--gold);
+  background: var(--gold-wash);
+  padding: 9px 13px;
+  margin: 4px 0 12px;
+  font-size: 10.5px;
+  color: var(--ink-faint);
+}
+.setup-banner strong {
+  color: var(--ink-soft);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.setup-banner code {
+  color: var(--cinnabar);
+}
+.setup-banner .text-link {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
 .library-hero {
   display: grid;
   grid-template-columns: minmax(0, 1.02fr) minmax(360px, 0.98fr);
@@ -1391,6 +1416,28 @@ code,
   gap: 6px;
   flex-wrap: wrap;
   justify-content: flex-end;
+}
+
+.stage-error {
+  max-width: 920px;
+  margin: 0 auto 4px;
+  border: 1px solid rgba(178, 58, 43, 0.3);
+  border-left: 2px solid var(--cinnabar);
+  background: var(--cinnabar-wash);
+  padding: 9px 12px;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 10.5px;
+}
+.stage-error strong {
+  color: var(--cinnabar);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.stage-error span {
+  color: var(--ink-faint);
+  line-height: 1.65;
 }
 
 .state-note {
@@ -3366,7 +3413,32 @@ code,
   .workspace-grid--no-chat {
     grid-template-columns: 218px minmax(0, 1fr);
   }
-  .library-hero {
+  .setup-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid rgba(168, 135, 79, 0.35);
+  border-left: 2px solid var(--gold);
+  background: var(--gold-wash);
+  padding: 9px 13px;
+  margin: 4px 0 12px;
+  font-size: 10.5px;
+  color: var(--ink-faint);
+}
+.setup-banner strong {
+  color: var(--ink-soft);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.setup-banner code {
+  color: var(--cinnabar);
+}
+.setup-banner .text-link {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.library-hero {
     gap: 44px;
   }
 }
@@ -3385,7 +3457,32 @@ code,
   .book-preview {
     grid-template-columns: 220px minmax(0, 1fr);
   }
-  .library-hero {
+  .setup-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid rgba(168, 135, 79, 0.35);
+  border-left: 2px solid var(--gold);
+  background: var(--gold-wash);
+  padding: 9px 13px;
+  margin: 4px 0 12px;
+  font-size: 10.5px;
+  color: var(--ink-faint);
+}
+.setup-banner strong {
+  color: var(--ink-soft);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.setup-banner code {
+  color: var(--cinnabar);
+}
+.setup-banner .text-link {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.library-hero {
     grid-template-columns: 1fr;
     min-height: auto;
   }

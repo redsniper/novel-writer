@@ -20,6 +20,19 @@ fs.mkdirSync(RUNTIME_DIR, { recursive: true });
 app.setPath("userData", process.env.NOVEL_WRITER_PROFILE_DIR || path.join(RUNTIME_DIR, "profile"));
 app.setPath("crashDumps", path.join(RUNTIME_DIR, "crashes"));
 
+// A second window would share the same session directory but have its own
+// backend process and job locks. Keep one writer per local library.
+const GOT_SINGLE_INSTANCE_LOCK = app.requestSingleInstanceLock();
+if (!GOT_SINGLE_INSTANCE_LOCK) {
+  app.quit();
+}
+app.on("second-instance", () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
+
 // The agent-development sandbox cannot initialize Chromium's setuid
 // sandbox. Disable it only in that environment (or when explicitly asked);
 // a normal packaged app keeps Chromium sandboxing enabled.
@@ -191,6 +204,15 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+ipcMain.on("app:runtime", (event) => {
+  event.returnValue = {
+    apiBase: `http://127.0.0.1:${backendPort}/api`,
+    token: backendToken,
+    version: app.getVersion(),
+    platform: process.platform,
+  };
+});
+
 async function createWindow() {
   const preload = path.join(__dirname, "preload.js");
   mainWindow = new BrowserWindow({
@@ -208,11 +230,6 @@ async function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
-      additionalArguments: [
-        `--novel-api=http://127.0.0.1:${backendPort}/api`,
-        `--novel-token=${backendToken}`,
-        `--novel-version=${app.getVersion()}`,
-      ],
     },
   });
   mainWindow.once("ready-to-show", () => mainWindow.show());
@@ -260,11 +277,13 @@ ipcMain.handle("dialog:save-export", async (_event, sourcePath, suggestedName) =
 
 ipcMain.handle("app:open-data-dir", async () => shell.openPath(DATA_DIR));
 
-app.whenReady().then(bootstrap).catch((error) => {
-  console.error(error);
-  dialog.showErrorBox("Novel Writer 启动失败", String(error));
-  app.quit();
-});
+if (GOT_SINGLE_INSTANCE_LOCK) {
+  app.whenReady().then(bootstrap).catch((error) => {
+    console.error(error);
+    dialog.showErrorBox("Novel Writer 启动失败", String(error));
+    app.quit();
+  });
+}
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

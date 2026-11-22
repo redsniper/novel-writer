@@ -1,19 +1,14 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-function argValue(prefix) {
-  const match = process.argv.find((value) => value.startsWith(prefix));
-  return match ? match.slice(prefix.length) : "";
-}
-
-const apiBase = argValue("--novel-api=");
-const token = argValue("--novel-token=");
-const version = argValue("--novel-version=");
+// The launch token is fetched synchronously over the private IPC channel,
+// not passed in process argv where another local process could read it.
+const runtime = ipcRenderer.sendSync("app:runtime") || {};
 
 contextBridge.exposeInMainWorld("novelWriter", {
-  apiBase,
-  token,
-  version,
-  platform: process.platform,
+  apiBase: runtime.apiBase || "",
+  token: runtime.token || "",
+  version: runtime.version || "",
+  platform: runtime.platform || process.platform,
   saveExport: (sourcePath, suggestedName) =>
     ipcRenderer.invoke("dialog:save-export", sourcePath, suggestedName),
   openDataDir: () => ipcRenderer.invoke("app:open-data-dir"),

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ChapterPlan, OutlineBundle } from "../../lib/types";
-import { api, ApiError } from "../../lib/api";
+import { api } from "../../lib/api";
 import { useDraft } from "../../lib/useDraft";
 import { cx, fromLines, splitTags, toLines } from "../../lib/format";
 import { Button, EmptyState, Field, TextArea, TextInput } from "../ui";
@@ -34,28 +34,19 @@ export function OutlineStage({
 
   useEffect(() => {
     let cancelled = false;
-    const status = session.stages.outline?.status;
-    if (status === "ready" || status === "locked") {
-      setOutline(null);
-      setLoading(false);
-      return () => {
-        cancelled = true;
-      };
-    }
     setLoading(true);
     api
       .getOutline(session.id)
       .then((value) => {
         if (!cancelled) {
           setOutline(value);
-          setSelectedChapter(value.chapters[0]?.number ?? null);
-          setSelectedAct(value.chapters[0]?.act ?? 1);
+          setSelectedChapter(value?.chapters[0]?.number ?? null);
+          setSelectedAct(value?.chapters[0]?.act ?? 1);
         }
       })
       .catch((error) => {
         if (cancelled) return;
-        if (error instanceof ApiError && error.status === 404) setOutline(null);
-        else notify(error instanceof Error ? error.message : "读取章纲失败。", "error");
+        notify(error instanceof Error ? error.message : "读取章纲失败。", "error");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -101,6 +92,8 @@ export function OutlineStage({
   }
 
   async function regenerate() {
+    if (dirty && !window.confirm("当前章纲有未保存的修改，重新生成会丢弃它们。继续吗？")) return;
+    if (dirty) markClean();
     const job = await actions.generateStage("outline", feedback);
     if (job) {
       setShowFeedback(false);

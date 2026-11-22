@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { StoryOverview } from "../../lib/types";
-import { api, ApiError } from "../../lib/api";
+import { api } from "../../lib/api";
 import { useDraft } from "../../lib/useDraft";
 import { splitTags } from "../../lib/format";
 import { Button, EmptyState, Field, TagInput, TextArea, TextInput } from "../ui";
@@ -47,14 +47,6 @@ export function OverviewStage({
 
   useEffect(() => {
     let cancelled = false;
-    const status = session.stages.overview?.status;
-    if (status === "ready" || status === "locked") {
-      setOverview(null);
-      setLoading(false);
-      return () => {
-        cancelled = true;
-      };
-    }
     setLoading(true);
     api
       .getArtifact<StoryOverview>(session.id, "overview")
@@ -63,11 +55,7 @@ export function OverviewStage({
       })
       .catch((error) => {
         if (cancelled) return;
-        if (error instanceof ApiError && error.status === 404) {
-          setOverview(null);
-        } else {
-          notify(error instanceof Error ? error.message : "读取梗概失败。", "error");
-        }
+        notify(error instanceof Error ? error.message : "读取梗概失败。", "error");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -86,6 +74,8 @@ export function OverviewStage({
   }
 
   async function regenerate() {
+    if (dirty && !window.confirm("当前梗概有未保存的修改，重新生成会丢弃它们。继续吗？")) return;
+    if (dirty) markClean();
     const job = await actions.generateStage("overview", feedback);
     if (job) {
       setShowFeedback(false);

@@ -116,6 +116,13 @@ export function Workspace({
       if (event.type === "snapshot") {
         if (data.state) onSession(data.state as ProjectState);
         if (Array.isArray(data.jobs)) setJobs(data.jobs as JobRecord[]);
+        // A reply may have landed while the stream was disconnected; the
+        // snapshot's recent events are intentionally lossy, so re-read the
+        // persisted transcript.
+        void api
+          .getMessages(sessionRef.current.id)
+          .then(setMessages)
+          .catch(() => undefined);
         return;
       }
       if (event.type === "state" && data.state) {
@@ -450,6 +457,14 @@ export function Workspace({
                 )}
               </div>
             </div>
+
+            {session.stages[activeStage]?.status === "failed" &&
+              session.stages[activeStage]?.error && (
+                <div className="stage-error">
+                  <strong>上一次尝试没有完成</strong>
+                  <span>{session.stages[activeStage].error}</span>
+                </div>
+              )}
 
             {activeStage === "ideas" && <IdeasStage {...stageProps} />}
             {activeStage === "overview" && <OverviewStage {...stageProps} />}

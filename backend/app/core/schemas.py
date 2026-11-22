@@ -283,7 +283,9 @@ class ChapterDraft(ChapterOutput):
     word_count: int = 0
     status: ChapterStatus = "drafted"
     revision: int = 1
+    draft_revision: int = 0
     source_signature: str = ""
+    ledger_stale: bool = False
     updated_at: str = Field(default_factory=utc_now)
     warnings: list[str] = Field(default_factory=list)
 

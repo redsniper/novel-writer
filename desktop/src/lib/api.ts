@@ -109,11 +109,11 @@ export const api = {
   getJobs: (sid: string) =>
     request<{ jobs: JobRecord[] }>(`/sessions/${sid}/jobs`).then((r) => r.jobs),
   getArtifact: <T>(sid: string, kind: string) =>
-    request<{ kind: string; artifact: T }>(
+    request<{ kind: string; artifact: T | null }>(
       `/sessions/${sid}/artifacts/${kind}`,
     ).then((r) => r.artifact),
   getOutline: (sid: string) =>
-    request<{ outline: OutlineBundle }>(`/sessions/${sid}/outline`).then(
+    request<{ outline: OutlineBundle | null }>(`/sessions/${sid}/outline`).then(
       (r) => r.outline,
     ),
   listChapters: (sid: string) =>
@@ -121,15 +121,15 @@ export const api = {
       chapters: { meta: ProjectState["chapter_index"][number]; has_draft: boolean }[];
     }>(`/sessions/${sid}/chapters`).then((r) => r.chapters),
   getChapter: (sid: string, number: number) =>
-    request<{ chapter: ChapterDraft }>(
+    request<{ chapter: ChapterDraft | null }>(
       `/sessions/${sid}/chapters/${number}`,
     ).then((r) => r.chapter),
   getProof: (sid: string, number: number) =>
-    request<{ proof: ProofreadResult }>(
+    request<{ proof: ProofreadResult | null }>(
       `/sessions/${sid}/chapters/${number}/proof`,
     ).then((r) => r.proof),
   getAudit: (sid: string) =>
-    request<{ audit: ConsistencyAudit }>(`/sessions/${sid}/audit`).then(
+    request<{ audit: ConsistencyAudit | null }>(`/sessions/${sid}/audit`).then(
       (r) => r.audit,
     ),
   intake: (sid: string, message: string) =>

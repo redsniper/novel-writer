@@ -4,7 +4,7 @@ import type {
   ConsistencyAudit,
   ProofreadResult,
 } from "../../lib/types";
-import { api, ApiError } from "../../lib/api";
+import { api } from "../../lib/api";
 import { cx, formatNumber } from "../../lib/format";
 import { Button, EmptyState, TextArea } from "../ui";
 import { GenerationNotice, StageStateNote } from "./StageShared";
@@ -49,17 +49,9 @@ export function ProofreadStage({
     if (!chaptersApproved) return;
     setLoading(true);
     Promise.all([
-      api.getAudit(session.id).catch((error) => {
-        if (error instanceof ApiError && error.status === 404) return null;
-        throw error;
-      }),
+      api.getAudit(session.id),
       selected ? api.getChapter(session.id, selected) : Promise.resolve(null),
-      selected
-        ? api.getProof(session.id, selected).catch((error) => {
-            if (error instanceof ApiError && error.status === 404) return null;
-            throw error;
-          })
-        : Promise.resolve(null),
+      selected ? api.getProof(session.id, selected) : Promise.resolve(null),
     ])
       .then(([auditValue, chapterValue, proofValue]) => {
         if (cancelled) return;

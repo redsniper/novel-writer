@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Character, CharacterBundle, Relationship } from "../../lib/types";
 import { ROLE_LABELS } from "../../lib/types";
-import { api, ApiError } from "../../lib/api";
+import { api } from "../../lib/api";
 import { useDraft } from "../../lib/useDraft";
 import { cx } from "../../lib/format";
 import { Button, EmptyState, Field, TextArea, TextInput } from "../ui";
@@ -51,14 +51,6 @@ export function CharactersStage({
 
   useEffect(() => {
     let cancelled = false;
-    const status = session.stages.characters?.status;
-    if (status === "ready" || status === "locked") {
-      setBundle(null);
-      setLoading(false);
-      return () => {
-        cancelled = true;
-      };
-    }
     setLoading(true);
     api
       .getArtifact<CharacterBundle>(session.id, "characters")
@@ -70,8 +62,7 @@ export function CharactersStage({
       })
       .catch((error) => {
         if (cancelled) return;
-        if (error instanceof ApiError && error.status === 404) setBundle(null);
-        else notify(error instanceof Error ? error.message : "读取人物失败。", "error");
+        notify(error instanceof Error ? error.message : "读取人物失败。", "error");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -109,6 +100,8 @@ export function CharactersStage({
   }
 
   async function regenerate() {
+    if (dirty && !window.confirm("当前人物表有未保存的修改，重新生成会丢弃它们。继续吗？")) return;
+    if (dirty) markClean();
     const job = await actions.generateStage("characters", feedback);
     if (job) {
       setShowFeedback(false);

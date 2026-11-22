@@ -468,9 +468,6 @@ def normalize_chapter(
     if not output.title.strip():
         output.title = plan.title
     output.text = output.text.strip()
-    # The plan is authoritative for which clues must be handled.
-    output.planted = sorted(set(output.planted) | set(plan.plants))
-    output.paid_off = sorted(set(output.paid_off) | set(plan.payoffs))
     return output, issues
 
 
@@ -528,6 +525,24 @@ def validate_chapter(
     if not output.continuity_facts:
         issues.append(
             ValidationIssue("warning", "CHAPTER_CONTINUITY", "本章没有记录连续性事实。")
+        )
+    missing_plants = sorted(set(plan.plants) - set(output.planted))
+    missing_payoffs = sorted(set(plan.payoffs) - set(output.paid_off))
+    if missing_plants:
+        issues.append(
+            ValidationIssue(
+                "error",
+                "CHAPTER_PLANT_MISSING",
+                f"本章计划埋设 {missing_plants}，但正文结果没有标记。",
+            )
+        )
+    if missing_payoffs:
+        issues.append(
+            ValidationIssue(
+                "error",
+                "CHAPTER_PAYOFF_MISSING",
+                f"本章计划回收 {missing_payoffs}，但正文结果没有标记。",
+            )
         )
     return issues
 
