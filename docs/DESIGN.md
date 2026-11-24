@@ -214,8 +214,9 @@ report.
 
 - **Intake**: returns a conversational reply, 0–4 multiple-choice/open questions, a progressively
   updated `StoryBrief`, and `brief_complete`. Required fields gate completion. The user can also
-  edit the brief form directly. Chat history for this stage is last 16 turns + a rolling summary;
-  the brief is the compact state.
+  edit the brief form directly. Question cards collect answers locally; one explicit confirmation
+  sends the whole batch as a single user turn, so the agent is not called once per option. Chat
+  history for this stage is last 16 turns + a rolling summary; the brief is the compact state.
 - **Overview**: brief + optional revision feedback → `StoryOverview`.
 - **Characters**: brief + overview + feedback → `CharacterBundle`.
 - **Outline**: brief + overview + cast + feedback → `OutlineBundle`; repair loop uses validator

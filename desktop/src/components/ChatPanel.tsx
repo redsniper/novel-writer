@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatMessage, JobRecord, ProjectState, Question, StageName } from "../lib/types";
 import { cx, relativeDate } from "../lib/format";
+import {
+  answerAt,
+  buildAnswerMessage,
+  isQuestionAnswered,
+  questionProgress,
+  setCustomAnswer,
+  toggleQuestionOption,
+  type QuestionAnswers,
+} from "../lib/questionAnswers";
 import { STAGES } from "../lib/types";
 import { Icon } from "./Icons";
 import { Badge, Button, IconButton, Seal } from "./ui";
@@ -38,10 +47,21 @@ export function ChatPanel({
 }) {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [answersByMessage, setAnswersByMessage] = useState<
+    Record<string, QuestionAnswers>
+  >({});
+  const [submitted, setSubmitted] = useState<Record<string, boolean>>({});
+  const [confirmingId, setConfirmingId] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const inFlightRef = useRef(false);
   const running = activeJob?.status === "queued" || activeJob?.status === "running";
   const stageMeta = STAGES.find((item) => item.key === stage);
+  const lastMessage = messages[messages.length - 1];
+  const activeQuestionMessageId =
+    lastMessage?.role === "assistant" && lastMessage.questions.length > 0
+      ? lastMessage.id
+      : "";
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -49,22 +69,74 @@ export function ChatPanel({
 
   useEffect(() => {
     setText("");
+    setAnswersByMessage({});
+    setSubmitted({});
+    setConfirmingId("");
   }, [session.id]);
 
-  async function submit(value?: string) {
-    const content = (value ?? text).trim();
-    if (!content || sending || running) return;
+  async function send(content: string): Promise<boolean> {
+    if (!content || inFlightRef.current || running) return false;
+    inFlightRef.current = true;
     setSending(true);
     try {
-      const ok = await onSend(content);
-      if (ok) setText("");
+      return await onSend(content);
     } finally {
+      inFlightRef.current = false;
       setSending(false);
     }
   }
 
-  function answer(question: Question, option: string) {
-    void submit(`关于「${question.header}」：${option}`);
+  async function submit(value?: string) {
+    const content = (value ?? text).trim();
+    if (!content) return;
+    const ok = await send(content);
+    if (ok) setText("");
+  }
+
+  function selectOption(
+    messageId: string,
+    index: number,
+    question: Question,
+    label: string,
+  ) {
+    setAnswersByMessage((current) => {
+      const answers = current[messageId] || {};
+      return {
+        ...current,
+        [messageId]: {
+          ...answers,
+          [index]: toggleQuestionOption(question, answers[index], label),
+        },
+      };
+    });
+  }
+
+  function updateCustom(messageId: string, index: number, value: string) {
+    setAnswersByMessage((current) => {
+      const answers = current[messageId] || {};
+      return {
+        ...current,
+        [messageId]: {
+          ...answers,
+          [index]: setCustomAnswer(answers[index], value),
+        },
+      };
+    });
+  }
+
+  async function confirmAnswers(message: ChatMessage) {
+    if (message.id !== activeQuestionMessageId || running) return;
+    const answers = answersByMessage[message.id];
+    if (!questionProgress(message.questions, answers).complete) return;
+    setConfirmingId(message.id);
+    try {
+      const ok = await send(buildAnswerMessage(message.questions, answers));
+      if (ok) {
+        setSubmitted((current) => ({ ...current, [message.id]: true }));
+      }
+    } finally {
+      setConfirmingId("");
+    }
   }
 
   return (
@@ -98,52 +170,150 @@ export function ChatPanel({
           </div>
         )}
 
-        {messages.map((message) => (
-          <article
-            key={message.id}
-            className={cx("chat-msg", `chat-msg--${message.role}`)}
-          >
-            {message.role === "assistant" && <Seal char="编" size="sm" muted />}
-            <div className="chat-msg__content">
-              <div className="chat-msg__meta">
-                <span>{message.role === "user" ? "你" : "编辑"}</span>
-                <span>{relativeDate(message.created_at)}</span>
-              </div>
-              <p className="chat-msg__text">{message.content}</p>
-              {message.questions?.length > 0 && (
-                <div className="question-stack">
-                  {message.questions.map((question) => (
-                    <div className="question-card" key={question.id || question.question}>
-                      <div className="question-card__head">
-                        <Badge tone="red">{question.header || "需要你定"}</Badge>
-                        {question.multiple && <span className="question-card__multi">可多选</span>}
-                      </div>
-                      <p className="question-card__q">{question.question}</p>
-                      {question.context && (
-                        <p className="question-card__context">{question.context}</p>
-                      )}
-                      {question.options.length > 0 && (
-                        <div className="question-options">
-                          {question.options.map((option) => (
-                            <button
-                              key={option.label}
-                              onClick={() => answer(question, option.label)}
-                              disabled={running}
-                              title={option.description}
-                            >
-                              <strong>{option.label}</strong>
-                              {option.description && <span>{option.description}</span>}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+        {messages.map((message) => {
+          const answers = answersByMessage[message.id];
+          const isLatestQuestion = message.id === activeQuestionMessageId;
+          const progress = questionProgress(message.questions, answers);
+          const locked =
+            !isLatestQuestion || running || sending || Boolean(confirmingId);
+          return (
+            <article
+              key={message.id}
+              className={cx("chat-msg", `chat-msg--${message.role}`)}
+            >
+              {message.role === "assistant" && <Seal char="编" size="sm" muted />}
+              <div className="chat-msg__content">
+                <div className="chat-msg__meta">
+                  <span>{message.role === "user" ? "你" : "编辑"}</span>
+                  <span>{relativeDate(message.created_at)}</span>
                 </div>
-              )}
-            </div>
-          </article>
-        ))}
+                <p className="chat-msg__text">{message.content}</p>
+                {message.questions?.length > 0 && (
+                  <div className="question-stack">
+                    {message.questions.map((question, index) => {
+                      const answer = answerAt(answers, index);
+                      const answered = isQuestionAnswered(answer);
+                      return (
+                        <div
+                          className={cx(
+                            "question-card",
+                            answered && "is-answered",
+                            !isLatestQuestion && "question-card--locked",
+                          )}
+                          key={`${message.id}-${index}`}
+                        >
+                          <div className="question-card__head">
+                            <Badge tone="red">{question.header || "需要你定"}</Badge>
+                            {question.multiple && (
+                              <span className="question-card__multi">可多选</span>
+                            )}
+                            {answered && (
+                              <span className="question-card__answered">
+                                <Icon name="check" size={10} />
+                                已选
+                              </span>
+                            )}
+                          </div>
+                          <p className="question-card__q">{question.question}</p>
+                          {question.context && (
+                            <p className="question-card__context">{question.context}</p>
+                          )}
+                          {question.options.length > 0 && (
+                            <div
+                              className="question-options"
+                              role="group"
+                              aria-label={question.question}
+                            >
+                              {question.options.map((option) => {
+                                const selected = answer.selected.includes(option.label);
+                                return (
+                                  <button
+                                    key={option.label}
+                                    type="button"
+                                    className={cx(selected && "is-selected")}
+                                    aria-pressed={selected}
+                                    onClick={() =>
+                                      selectOption(message.id, index, question, option.label)
+                                    }
+                                    disabled={locked}
+                                    title={option.description}
+                                  >
+                                    <strong>{option.label}</strong>
+                                    {option.description && <span>{option.description}</span>}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                          <input
+                            className="question-card__custom"
+                            value={answer.custom}
+                            onChange={(event) =>
+                              updateCustom(message.id, index, event.target.value)
+                            }
+                            onKeyDown={(event) => {
+                              if (
+                                event.key === "Enter" &&
+                                !event.nativeEvent.isComposing
+                              ) {
+                                event.preventDefault();
+                                void confirmAnswers(message);
+                              }
+                            }}
+                            placeholder={
+                              question.options.length > 0
+                                ? "其他补充（选填）"
+                                : "写下你的回答…"
+                            }
+                            aria-label={`回答「${question.header || question.question}」`}
+                            disabled={locked}
+                          />
+                        </div>
+                      );
+                    })}
+
+                    {isLatestQuestion && !submitted[message.id] && (
+                      <div className="question-confirm">
+                        <div className="question-confirm__note" role="status" aria-live="polite">
+                          <strong className={cx(progress.complete && "is-complete")}>
+                            {`已选 ${progress.answered} / ${progress.total} 题`}
+                          </strong>
+                          <span>
+                            {progress.complete
+                              ? "确认后一起交给编辑"
+                              : `还差 ${progress.missing} 题，逐题选择不会打断编辑`}
+                          </span>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="seal"
+                          icon={<Icon name="check" size={13} />}
+                          loading={confirmingId === message.id}
+                          disabled={
+                            !progress.complete ||
+                            running ||
+                            sending ||
+                            Boolean(confirmingId)
+                          }
+                          onClick={() => void confirmAnswers(message)}
+                        >
+                          确认全部
+                        </Button>
+                      </div>
+                    )}
+
+                    {submitted[message.id] && (
+                      <div className="question-confirm question-confirm--done">
+                        <Icon name="check" size={12} />
+                        <span>已确认全部回答，一并交给编辑。</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </article>
+          );
+        })}
 
         {running && (
           <div className="chat-job">
