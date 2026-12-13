@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .guidance import find_negative_hits
 from .schemas import (
     ChapterOutput,
     ChapterPlan,
@@ -18,6 +19,7 @@ from .schemas import (
     ProofreadOutput,
     StoryBrief,
     StoryOverview,
+    WritingGuidance,
     count_words,
     prose_problems,
 )
@@ -79,6 +81,90 @@ def validate_brief(brief: StoryBrief) -> list[ValidationIssue]:
             )
         )
     return issues
+
+
+def validate_guidance(guidance: WritingGuidance) -> list[ValidationIssue]:
+    """Validate the optional negative list and reference samples."""
+    issues: list[ValidationIssue] = []
+    seen_scenarios: dict[str, int] = {}
+    for index, sample in enumerate(guidance.reference_samples, start=1):
+        scenario = sample.scenario.strip()
+        text = sample.text.strip()
+        label = f"样本 {index}"
+        if not scenario and not text:
+            issues.append(
+                ValidationIssue(
+                    "error",
+                    "GUIDANCE_SAMPLE_EMPTY",
+                    f"{label}缺少适用场景和样本正文。",
+                )
+            )
+        if not scenario and text:
+            issues.append(
+                ValidationIssue(
+                    "error",
+                    "GUIDANCE_SAMPLE_SCENARIO",
+                    f"{label}缺少适用场景，请写清这段样本对应什么场景。",
+                )
+            )
+        if scenario and not text:
+            issues.append(
+                ValidationIssue(
+                    "error",
+                    "GUIDANCE_SAMPLE_TEXT",
+                    f"{label}「{scenario}」没有样本正文。",
+                )
+            )
+        if text and len(text) < 10:
+            issues.append(
+                ValidationIssue(
+                    "error",
+                    "GUIDANCE_SAMPLE_SHORT",
+                    f"{label}过短，至少写一两句可参考的完整文字。",
+                )
+            )
+        if scenario:
+            key = scenario.casefold()
+            if key in seen_scenarios:
+                issues.append(
+                    ValidationIssue(
+                        "warning",
+                        "GUIDANCE_SAMPLE_DUPLICATE",
+                        f"{label}与样本 {seen_scenarios[key]} 的场景名重复。",
+                    )
+                )
+            else:
+                seen_scenarios[key] = index
+    if guidance.negative.notes and not (
+        guidance.negative.words
+        or guidance.negative.phrases
+        or guidance.negative.styles
+    ):
+        issues.append(
+            ValidationIssue(
+                "warning",
+                "GUIDANCE_NOTES_ONLY",
+                "补充说明没有对应的禁用条目，模型只会把它们当作一般提醒。",
+            )
+        )
+    return issues
+
+
+def validate_negative_hits(
+    text: str, guidance: WritingGuidance | None
+) -> list[ValidationIssue]:
+    """Turn banned words/phrases found in prose into review issues."""
+    hits = find_negative_hits(text, guidance)
+    if not hits:
+        return []
+    details = "、".join(f"{hit.label}「{hit.text}」" for hit in hits)
+    return [
+        ValidationIssue(
+            "warning",
+            "GUIDANCE_NEGATIVE_HIT",
+            f"出现负向清单内容：{details}。",
+        )
+    ]
 
 
 def validate_overview(overview: StoryOverview) -> list[ValidationIssue]:

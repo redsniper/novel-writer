@@ -12,6 +12,7 @@ import type {
   ProofreadResult,
   StoryBrief,
   StoryOverview,
+  WritingGuidance,
 } from "./types";
 
 interface Bridge {
@@ -177,6 +178,15 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ outline }),
     }).then((r) => r.state),
+  getGuidance: (sid: string) =>
+    request<{ guidance: WritingGuidance }>(`/sessions/${sid}/guidance`).then(
+      (r) => r.guidance,
+    ),
+  saveGuidance: (sid: string, guidance: WritingGuidance) =>
+    request<{ state: ProjectState; guidance: WritingGuidance }>(
+      `/sessions/${sid}/guidance`,
+      { method: "PUT", body: JSON.stringify({ guidance }) },
+    ),
   generateChapter: (sid: string, number: number, feedback = "") =>
     request<{ job: JobRecord }>(
       `/sessions/${sid}/chapters/${number}/generate`,

@@ -34,5 +34,6 @@ export interface StageProps {
   notify: (message: string, tone?: "info" | "error" | "success") => void;
   refresh: () => Promise<void>;
   goStage: (stage: StageName) => void;
+  openGuidance: () => void;
   openChapter?: (chapter: ChapterDraft) => void;
 }

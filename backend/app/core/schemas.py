@@ -8,9 +8,9 @@ they are part of the prompt seen by the model.
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from ..config import SCHEMA_VERSION, utc_now
 
@@ -108,6 +108,83 @@ class StoryBrief(BaseModel):
     @property
     def is_complete(self) -> bool:
         return not self.missing_required()
+
+
+GuidanceLine = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)
+]
+
+
+class NegativeList(BaseModel):
+    """Optional project-level prohibitions for prose. Empty means unused."""
+
+    words: list[GuidanceLine] = Field(
+        default_factory=list,
+        max_length=120,
+        description="禁止出现的词或固定说法，生成后会做字面检查",
+    )
+    phrases: list[GuidanceLine] = Field(
+        default_factory=list,
+        max_length=120,
+        description="禁止出现的短语、句式或陈词滥调",
+    )
+    styles: list[GuidanceLine] = Field(
+        default_factory=list,
+        max_length=60,
+        description="禁止的写法、叙述习惯或风格倾向，用自然语言描述",
+    )
+    notes: str = Field(
+        default="",
+        max_length=2000,
+        description="负向清单的补充说明或例外",
+    )
+
+
+class ReferenceSample(BaseModel):
+    """A user-provided scene sample used as a craft reference."""
+
+    id: str = Field(default="", description="样本 id，留空由后端生成")
+    scenario: str = Field(
+        default="", max_length=80, description="适用场景，如“雨中告别”“双人对峙”"
+    )
+    text: str = Field(
+        default="", max_length=8000, description="参考段落或场景样本原文"
+    )
+    notes: str = Field(
+        default="", max_length=800, description="希望借鉴的具体手法，如节奏、视角、留白"
+    )
+    created_at: str = Field(default_factory=utc_now)
+
+
+class WritingGuidance(BaseModel):
+    """Optional per-project writing constraints and reference samples."""
+
+    negative: NegativeList = Field(default_factory=NegativeList)
+    reference_samples: list[ReferenceSample] = Field(
+        default_factory=list, max_length=12
+    )
+    updated_at: str = ""
+    revision: int = 0
+
+    @property
+    def negative_count(self) -> int:
+        return (
+            len(self.negative.words)
+            + len(self.negative.phrases)
+            + len(self.negative.styles)
+        )
+
+    @property
+    def sample_count(self) -> int:
+        return len(self.reference_samples)
+
+    @property
+    def is_empty(self) -> bool:
+        return (
+            self.negative_count == 0
+            and not self.negative.notes.strip()
+            and not self.reference_samples
+        )
 
 
 class IntakeOutput(BaseModel):
@@ -371,6 +448,9 @@ class ProjectState(BaseModel):
     stage: StageName = "ideas"
     stages: dict[str, StageState] = Field(default_factory=dict)
     brief: StoryBrief = Field(default_factory=StoryBrief)
+    guidance_revision: int = 0
+    negative_count: int = 0
+    reference_sample_count: int = 0
     overview_title: str = ""
     logline: str = ""
     character_count: int = 0

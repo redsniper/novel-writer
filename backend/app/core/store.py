@@ -29,6 +29,7 @@ from .schemas import (
     ProjectSummary,
     ProofreadResult,
     StoryOverview,
+    WritingGuidance,
 )
 from .stages import ensure_stages, new_stage_states, stage_label
 
@@ -55,6 +56,7 @@ class SessionStore:
         "overview": StoryOverview,
         "characters": CharacterBundle,
         "outline": OutlineBundle,
+        "guidance": WritingGuidance,
     }
 
     def __init__(self, root: Path) -> None:
@@ -274,6 +276,10 @@ class SessionStore:
         value = self.load_artifact(session_id, "outline")
         return value if isinstance(value, OutlineBundle) else None
 
+    def load_guidance(self, session_id: str) -> WritingGuidance | None:
+        value = self.load_artifact(session_id, "guidance")
+        return value if isinstance(value, WritingGuidance) else None
+
     def save_overview(self, session_id: str, value: StoryOverview) -> None:
         self.save_artifact(session_id, "overview", value)
 
@@ -282,6 +288,9 @@ class SessionStore:
 
     def save_outline(self, session_id: str, value: OutlineBundle) -> None:
         self.save_artifact(session_id, "outline", value)
+
+    def save_guidance(self, session_id: str, value: WritingGuidance) -> None:
+        self.save_artifact(session_id, "guidance", value)
 
     def save_audit(self, session_id: str, value: BaseModel) -> None:
         self.write_json(session_id, "artifacts/audit.json", value)

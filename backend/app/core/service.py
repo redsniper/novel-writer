@@ -22,6 +22,11 @@ from .context import (
     chat_history,
 )
 from .errors import AppError
+from .guidance import (
+    find_negative_hits,
+    negative_hits_text,
+    normalize_guidance,
+)
 from .jobs import EventBus, JobContext, JobManager
 from .prompts import (
     audit_system,
@@ -35,6 +40,7 @@ from .prompts import (
     proofread_system,
 )
 from .schemas import (
+    AuditIssue,
     ChapterDraft,
     ChapterMeta,
     ChapterOutput,
@@ -44,10 +50,12 @@ from .schemas import (
     IntakeOutput,
     OutlineBundle,
     ProjectState,
+    ProofreadIssue,
     ProofreadOutput,
     ProofreadResult,
     StoryBrief,
     StoryOverview,
+    WritingGuidance,
     count_words,
     normalize_prose,
 )
@@ -73,6 +81,7 @@ from .validation import (
     validate_brief,
     validate_chapter,
     validate_characters,
+    validate_guidance,
     validate_outline,
     validate_overview,
     validate_proofread,
@@ -332,7 +341,13 @@ class NovelService:
             outline=self.store.load_outline(state.id),
             chapter=chapter,
         )
-        system = chat_system(state, stage_label(state.stage, state.language), excerpt)
+        guidance = self.store.load_guidance(state.id)
+        system = chat_system(
+            state,
+            stage_label(state.stage, state.language),
+            excerpt,
+            guidance=guidance,
+        )
         user = (
             f"最近对话：\n{chat_history(history, limit=10)}\n\n"
             f"用户：{message}\n\n请直接回答，不要输出 JSON。"
@@ -371,6 +386,78 @@ class NovelService:
                 "这项内容还没有生成。", status_code=404, code="ARTIFACT_NOT_FOUND"
             )
         return value
+
+    # ------------------------------------------------------------------
+    # Optional writing guidance
+    # ------------------------------------------------------------------
+    def get_guidance(self, session_id: str) -> WritingGuidance:
+        self.get_state(session_id)
+        return self.store.load_guidance(session_id) or WritingGuidance()
+
+    @staticmethod
+    def _guidance_content(value: WritingGuidance) -> dict:
+        data = value.model_dump(mode="json", exclude={"revision", "updated_at"})
+        for sample in data.get("reference_samples", []):
+            sample.pop("created_at", None)
+        return data
+
+    async def save_guidance(
+        self, session_id: str, guidance: WritingGuidance
+    ) -> tuple[ProjectState, WritingGuidance]:
+        """Save the optional negative list and reference samples.
+
+        Guidance is deliberately not stage-gated: it can be adjusted between
+        chapters. It is blocked only while a job is using the current prompt.
+        """
+        self._guard_no_active_job(session_id)
+        normalized = normalize_guidance(guidance)
+        issues = validate_guidance(normalized)
+        if has_errors(issues):
+            raise AppError(
+                "写作约束未通过校验。",
+                status_code=422,
+                code="VALIDATION_FAILED",
+                detail=format_issues(issues),
+            )
+        normalized.updated_at = utc_now()
+        async with self._lock(session_id):
+            state = self.get_state(session_id)
+            existing = self.store.load_guidance(session_id)
+            changed = existing is None or self._guidance_content(
+                existing
+            ) != self._guidance_content(normalized)
+            if changed:
+                state.guidance_revision += 1
+                normalized.revision = state.guidance_revision
+            elif existing is not None:
+                normalized.revision = existing.revision
+                normalized.updated_at = existing.updated_at or normalized.updated_at
+            self.store.save_guidance(session_id, normalized)
+            state.negative_count = normalized.negative_count
+            state.reference_sample_count = normalized.sample_count
+            state.touch()
+            self.store.save_state(state)
+        self._safe_wiki(
+            None,
+            "更新写作约束页",
+            self.wiki.sync_guidance,
+            state,
+            normalized,
+        )
+        self._safe_wiki(
+            None,
+            "追加日志",
+            self.wiki.append_log,
+            state,
+            "edit",
+            "写作约束",
+            [
+                f"负向条目 {normalized.negative_count} 条",
+                f"参考样本 {normalized.sample_count} 段",
+            ],
+        )
+        self._publish_state(state)
+        return state, normalized
 
     def get_chapter(self, session_id: str, number: int):
         chapter = self.store.load_chapter(session_id, number)
@@ -1200,6 +1287,7 @@ class NovelService:
             characters = self.store.load_characters(sid)
             if not overview or not characters:
                 raise AppError("缺少故事梗概或人物表。", code="MISSING_PREREQUISITE")
+            guidance = self.store.load_guidance(sid)
             mark_generating(state, "chapters")
             self.store.save_state(state)
             self._publish_state(state)
@@ -1224,6 +1312,7 @@ class NovelService:
                 previous_tail=chapter_ctx.previous_tail,
                 continuity=chapter_ctx.continuity,
                 language=state.language,
+                guidance=guidance,
             )
             user = (
                 f"{chapter_ctx.outline_digest}\n\n"
@@ -1246,14 +1335,22 @@ class NovelService:
             output.text = normalize_prose(output.text)
             output, norm_issues = normalize_chapter(output, plan)
             issues = norm_issues + validate_chapter(output, plan, state.language)
-            if has_errors(issues):
-                await ctx.progress("正文有硬性问题，正在修订…", 65)
-                repair_system = chapter_repair_system(plan, format_issues(issues))
+            hits = find_negative_hits(output.text, guidance)
+            if has_errors(issues) or hits:
+                await ctx.progress("正文有硬性问题或负向清单命中，正在修订…", 65)
+                repair_issues = format_issues(issues)
+                if hits:
+                    repair_issues = "\n".join(
+                        part for part in (repair_issues, negative_hits_text(hits)) if part
+                    )
+                repair_system = chapter_repair_system(
+                    plan, repair_issues, guidance=guidance
+                )
                 repaired = await self.runtime.structured(
                     system_prompt=repair_system,
                     user_prompt=(
                         f"上一版：\n{as_json(output)}\n\n"
-                        f"问题：\n{format_issues(issues)}\n\n请返回修复后的完整章节。"
+                        f"问题：\n{repair_issues}\n\n请返回修复后的完整章节。"
                     ),
                     schema=type(output),
                     purpose=f"第{number}章修订",
@@ -1266,12 +1363,19 @@ class NovelService:
                 repaired.text = normalize_prose(repaired.text)
                 output, norm_issues = normalize_chapter(repaired, plan)
                 issues = norm_issues + validate_chapter(output, plan, state.language)
+                hits = find_negative_hits(output.text, guidance)
             if has_errors(issues):
                 raise AppError(
                     f"第 {number} 章未通过校验。",
                     status_code=422,
                     code="VALIDATION_FAILED",
                     detail=format_issues(issues),
+                )
+            warnings = [issue.message for issue in issues]
+            if hits:
+                warnings.append(
+                    negative_hits_text(hits)
+                    + "\n（已尝试自动修订，但仍有命中；可在正文中手动改掉后保存。）"
                 )
             existing = self.store.load_chapter(sid, number)
             chapter = ChapterDraft(
@@ -1289,7 +1393,7 @@ class NovelService:
                 draft_revision=(existing.draft_revision + 1) if existing else 1,
                 source_signature=self._chapter_signature(state, number),
                 updated_at=utc_now(),
-                warnings=[i.message for i in issues],
+                warnings=warnings,
             )
             self.store.delete_proof(sid, number)
             self.store.save_chapter(sid, chapter)
@@ -1353,7 +1457,17 @@ class NovelService:
         if len(cleaned) < 50:
             raise AppError("正文太短，至少写一段。", code="CHAPTER_EMPTY")
         words = count_words(cleaned, state.language)
+        guidance = self.store.load_guidance(session_id)
+        hits = find_negative_hits(cleaned, guidance)
         existing = self.store.load_chapter(session_id, number)
+        warnings: list[str] = []
+        if existing:
+            warnings.append("手动编辑后，摘要与连续性记录已标记为待更新。")
+        if hits:
+            warnings.append(
+                negative_hits_text(hits)
+                + "\n（手动保存不会阻止，但建议在定稿前改掉这些表达。）"
+            )
         chapter = ChapterDraft(
             number=number,
             title=plan.title,
@@ -1370,9 +1484,7 @@ class NovelService:
             source_signature=self._chapter_signature(state, number),
             ledger_stale=bool(existing),
             updated_at=utc_now(),
-            warnings=["手动编辑后，摘要与连续性记录已标记为待更新。"]
-            if existing
-            else [],
+            warnings=warnings,
         )
         self.store.delete_proof(session_id, number)
         self.store.save_chapter(session_id, chapter)
@@ -1422,6 +1534,7 @@ class NovelService:
             chapters = self.store.list_chapters(sid)
             if not overview or not outline:
                 raise AppError("缺少梗概或章纲。", code="MISSING_PREREQUISITE")
+            guidance = self.store.load_guidance(sid)
             mark_generating(state, "proofread")
             self.store.save_state(state)
             self._publish_state(state)
@@ -1438,6 +1551,33 @@ class NovelService:
                 max_tokens=12000,
                 timeout=600,
             )
+            if guidance:
+                for chapter in chapters:
+                    hits = find_negative_hits(chapter.text, guidance)
+                    if not hits:
+                        continue
+                    if len(result.issues) >= 30:
+                        break
+                    already = any(
+                        issue.chapter_number == chapter.number
+                        and "负向清单" in issue.description
+                        for issue in result.issues
+                    )
+                    if already:
+                        continue
+                    result.issues.append(
+                        AuditIssue(
+                            chapter_number=chapter.number,
+                            category="style",
+                            severity="medium",
+                            location="全章",
+                            description="负向清单命中："
+                            + "、".join(
+                                f"{hit.label}「{hit.text}」" for hit in hits
+                            ),
+                            suggestion="删除或替换为来自人物处境的具体表达。",
+                        )
+                    )
             for index, issue in enumerate(result.issues, start=1):
                 if not issue.id:
                     issue.id = f"audit-{index}"
@@ -1492,6 +1632,7 @@ class NovelService:
             chapter = next((c for c in chapters if c.number == number), None)
             if not overview or not chapter:
                 raise AppError("缺少梗概或章节。", code="MISSING_PREREQUISITE")
+            guidance = self.store.load_guidance(sid)
             mark_generating(state, "proofread")
             self.store.save_state(state)
             self._publish_state(state)
@@ -1520,6 +1661,7 @@ class NovelService:
                 adjacent=adjacent,
                 audit_issues=audit_text,
                 feedback=feedback,
+                guidance=guidance,
             )
             await ctx.progress(f"正在校对第 {number} 章…", 20)
             output = await self.runtime.structured(
@@ -1534,12 +1676,20 @@ class NovelService:
             )
             output.revised_text = normalize_prose(output.revised_text)
             issues = validate_proofread(output, chapter.word_count, state.language)
-            if has_errors(issues):
+            hits = find_negative_hits(output.revised_text, guidance)
+            if has_errors(issues) or hits:
                 await ctx.progress("校对稿需要修复…", 70)
+                repair_notes = format_issues(issues)
+                if hits:
+                    repair_notes = "\n".join(
+                        part
+                        for part in (repair_notes, negative_hits_text(hits))
+                        if part
+                    )
                 repaired = await self.runtime.structured(
                     system_prompt=system
                     + "\n\n上一版存在以下硬性问题：\n"
-                    + format_issues(issues),
+                    + repair_notes,
                     user_prompt=f"上一版：\n{as_json(output)}\n\n请返回修复后的完整校对稿。",
                     schema=ProofreadOutput,
                     purpose=f"第{number}章校对修订",
@@ -1552,6 +1702,7 @@ class NovelService:
                 issues = validate_proofread(
                     repaired, chapter.word_count, state.language
                 )
+                hits = find_negative_hits(repaired.revised_text, guidance)
                 if has_errors(issues):
                     raise AppError(
                         "校对稿未通过校验。",
@@ -1560,6 +1711,18 @@ class NovelService:
                         detail=format_issues(issues),
                     )
                 output = repaired
+            if hits:
+                for index, hit in enumerate(hits, start=1):
+                    output.issues.append(
+                        ProofreadIssue(
+                            id=f"guidance-{index}",
+                            category="style",
+                            severity="medium",
+                            location="全章",
+                            description=f"负向清单命中：{hit.label}「{hit.text}」",
+                            suggestion="删除或替换为来自人物处境的具体表达。",
+                        )
+                    )
             old = self.store.load_proof(sid, number)
             proof = ProofreadResult(
                 chapter_number=number,

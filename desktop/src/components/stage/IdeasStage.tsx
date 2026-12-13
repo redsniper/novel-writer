@@ -13,7 +13,14 @@ const REQUIRED: Array<keyof StoryBrief> = [
   "audience",
 ];
 
-export function IdeasStage({ session, busy, activeJob, actions, notify }: StageProps) {
+export function IdeasStage({
+  session,
+  busy,
+  activeJob,
+  actions,
+  notify,
+  openGuidance,
+}: StageProps) {
   const { draft, update, dirty, markClean } = useDraft<StoryBrief>(session.brief);
   const approved = session.stages.ideas?.status === "approved";
   const locked = Boolean(activeJob);
@@ -38,10 +45,21 @@ export function IdeasStage({ session, busy, activeJob, actions, notify }: StageP
   return (
     <div className="stage-body ideas-stage">
       <div className="stage-lead">
-        <p>
-          先把最重要的几件事定下来：这是一个什么故事，发生在哪里，语气有多冷，
-          写给谁看。右侧的编辑会追问，你也可以直接改这张卡。
-        </p>
+        <div>
+          <p>
+            先把最重要的几件事定下来：这是一个什么故事，发生在哪里，语气有多冷，
+            写给谁看。右侧的编辑会追问，你也可以直接改这张卡。
+          </p>
+          <button
+            type="button"
+            className="text-link stage-lead__guidance"
+            onClick={openGuidance}
+          >
+            {session.negative_count + session.reference_sample_count > 0
+              ? `写作约束 · 已设 ${session.negative_count + session.reference_sample_count} 条`
+              : "写作约束（可选）：禁用词与场景参考样本"}
+          </button>
+        </div>
         <div className={cx("completion-note", missing.length === 0 && "is-ready")}>
           {missing.length === 0 ? "需求已足够完整，可以确认进入梗概。" : `还差：${missing.length} 项关键信息`}
         </div>

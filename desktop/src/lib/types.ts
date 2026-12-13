@@ -79,6 +79,28 @@ export interface StoryOverview {
   ending_direction: string;
 }
 
+export interface NegativeList {
+  words: string[];
+  phrases: string[];
+  styles: string[];
+  notes: string;
+}
+
+export interface ReferenceSample {
+  id: string;
+  scenario: string;
+  text: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface WritingGuidance {
+  negative: NegativeList;
+  reference_samples: ReferenceSample[];
+  updated_at: string;
+  revision: number;
+}
+
 export interface Relationship {
   target: string;
   nature: string;
@@ -234,6 +256,9 @@ export interface ProjectState {
   stage: StageName;
   stages: Record<string, StageState>;
   brief: StoryBrief;
+  guidance_revision: number;
+  negative_count: number;
+  reference_sample_count: number;
   overview_title: string;
   logline: string;
   character_count: number;

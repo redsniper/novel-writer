@@ -18,6 +18,7 @@ from .schemas import (
     OutlineBundle,
     ProjectState,
     StoryOverview,
+    WritingGuidance,
 )
 from .store import SessionStore
 
@@ -81,7 +82,7 @@ class WikiWriter:
         return """# 小说项目 Wiki Schema
 
 ## Domain
-单部小说的创作知识库：需求、故事梗概、人物、章纲、正文、伏笔状态与出版记录。
+单部小说的创作知识库：需求、故事梗概、人物、章纲、正文、伏笔状态、可选写作约束与出版记录。
 
 ## Conventions
 - 文件名为小写 ASCII 与连字符；章节页使用 `ch-001.md`。
@@ -97,7 +98,7 @@ class WikiWriter:
 title: 页面标题
 created: YYYY-MM-DDTHH:MM:SSZ
 updated: YYYY-MM-DDTHH:MM:SSZ
-type: overview | character | outline | chapter
+type: overview | character | outline | chapter | guidance
 tags: [stage, canon]
 sources: [artifacts/overview.json]
 ---
@@ -345,6 +346,71 @@ sources: [artifacts/overview.json]
         self.store.write_text(state.id, "wiki/outline.md", "\n".join(lines))
         self._write_index(state)
 
+    def sync_guidance(self, state: ProjectState, guidance: WritingGuidance) -> None:
+        """Project the optional negative list and reference samples."""
+        page = self.store._path(state.id, "wiki", "guidance.md")
+        if guidance.is_empty:
+            if page.is_file():
+                try:
+                    page.unlink()
+                except OSError:
+                    pass
+            self._write_index(state)
+            return
+        negative = guidance.negative
+        lines = [
+            "---",
+            "title: 写作约束",
+            f"created: {state.created_at}",
+            f"updated: {state.updated_at}",
+            "type: guidance",
+            "tags: [stage, canon]",
+            "sources: [artifacts/guidance.json]",
+            "---",
+            "",
+            "# 写作约束",
+            "",
+            "> 可选的项目级约束。留空即不生效；本书正文与校对会读取这些条目。",
+            "",
+            "## 负向清单",
+            "",
+        ]
+        if negative.words:
+            lines += ["### 禁用词", ""] + [f"- {item}" for item in negative.words] + [""]
+        if negative.phrases:
+            lines += (
+                ["### 禁用短语/句式", ""]
+                + [f"- {item}" for item in negative.phrases]
+                + [""]
+            )
+        if negative.styles:
+            lines += (
+                ["### 禁止的写法与风格", ""]
+                + [f"- {item}" for item in negative.styles]
+                + [""]
+            )
+        if negative.notes:
+            lines += ["### 补充说明", "", negative.notes.strip(), ""]
+        if not guidance.negative_count and not negative.notes:
+            lines += ["尚未设置负向清单。", ""]
+        lines += ["## 场景参考样本", ""]
+        if not guidance.reference_samples:
+            lines += ["尚未添加参考样本。", ""]
+        for sample in guidance.reference_samples:
+            lines += [f"### {sample.scenario}", ""]
+            if sample.notes:
+                lines += [f"> 希望借鉴：{sample.notes}", ""]
+            lines += [sample.text.strip(), ""]
+        lines += [
+            "## 关联",
+            "",
+            "- [[index|项目索引]]",
+            "- [[log|创作日志]]",
+            "",
+        ]
+        self.store.write_text(state.id, "wiki/guidance.md", "\n".join(lines))
+        self._write_index(state)
+
     def sync_chapter(
         self, state: ProjectState, chapter: ChapterDraft, outline: OutlineBundle | None
     ) -> None:
@@ -449,6 +515,8 @@ sources: [artifacts/overview.json]
                         )
         if self.store._path(state.id, "wiki", "outline.md").is_file():
             entries.append(("结构", "outline", "五幕章纲、故事线与伏笔矩阵"))
+        if self.store._path(state.id, "wiki", "guidance.md").is_file():
+            entries.append(("设定", "guidance", "负向清单与场景参考样本"))
         for chapter in state.chapter_index:
             path = f"chapters/ch-{chapter.number:03d}"
             if self.store._path(state.id, "wiki", f"{path}.md").is_file():
@@ -474,10 +542,14 @@ sources: [artifacts/overview.json]
             "- `artifacts/overview.json` — 故事梗概",
             "- `artifacts/characters.json` — 人物卡",
             "- `artifacts/outline.json` — 五幕章纲与伏笔",
+        ]
+        if self.store._path(state.id, "wiki/guidance.md").is_file():
+            lines.append("- `artifacts/guidance.json` — 负向清单与参考样本（可选）")
+        lines += [
             "- `chapters/ch-*.json` — 章节正文与记忆",
             "",
         ]
-        for section in ("故事", "人物", "结构", "正文"):
+        for section in ("故事", "人物", "结构", "设定", "正文"):
             items = by_section.get(section, [])
             if not items:
                 continue

@@ -18,6 +18,7 @@ from ..core.schemas import (
     OutlineBundle,
     StoryBrief,
     StoryOverview,
+    WritingGuidance,
 )
 from ..core.store import StoreError
 
@@ -97,6 +98,10 @@ class CharactersBody(BaseModel):
 
 class OutlineBody(BaseModel):
     outline: OutlineBundle
+
+
+class GuidanceBody(BaseModel):
+    guidance: WritingGuidance
 
 
 class ChapterBody(BaseModel):
@@ -268,6 +273,30 @@ async def save_outline(
 ):
     state = await services(request).save_outline(session_id, body.outline)
     return {"state": state.model_dump(mode="json")}
+
+
+@router.get("/sessions/{session_id}/guidance")
+async def get_guidance(
+    session_id: str, request: Request, _: None = Depends(require_token)
+):
+    guidance = services(request).get_guidance(session_id)
+    return {"guidance": guidance.model_dump(mode="json")}
+
+
+@router.put("/sessions/{session_id}/guidance")
+async def save_guidance(
+    session_id: str,
+    body: GuidanceBody,
+    request: Request,
+    _: None = Depends(require_token),
+):
+    state, guidance = await services(request).save_guidance(
+        session_id, body.guidance
+    )
+    return {
+        "state": state.model_dump(mode="json"),
+        "guidance": guidance.model_dump(mode="json"),
+    }
 
 
 @router.get("/sessions/{session_id}/artifacts/{kind}")

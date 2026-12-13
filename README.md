@@ -16,6 +16,18 @@ The workflow is deliberately gated:
 No stage advances without your confirmation. Every artifact is stored locally under
 `.temp/sessions/<session_id>/`; only model requests leave the machine.
 
+Two project-level writing settings are optional and can be left empty:
+
+- **负向清单** — forbidden words, phrases and writing techniques. Entries are injected into
+  chapter/proofread prompts; banned words and phrases are also checked mechanically after
+  generation and during the whole-book audit.
+- **场景参考样本** — short samples for specific scenes (for example a rainy goodbye or a
+  two-person confrontation). The chapter writer picks at most two of the most relevant
+  samples as craft references and is explicitly told not to copy them.
+
+Open **写作约束** in the workspace top bar (or from the ideas stage) to manage both. Empty lists
+have no effect on the existing workflow.
+
 ![书桌](docs/screenshots/library.jpg)
 
 More views: [人物工作台](docs/screenshots/characters.jpg) · [校对](docs/screenshots/proofread.jpg) ·
@@ -151,9 +163,11 @@ The blackbox test creates all temporary sessions, profiles and screenshots under
 ├── raw/brief-seed.md          # immutable first idea
 ├── raw/conversation/          # chat transcript for UI replay
 ├── artifacts/                 # overview.json, characters.json, outline.json, audit.json
+│   └── guidance.json          # optional negative list + scene reference samples
 ├── chapters/ch-001.json       # prose + summary + continuity facts
 ├── chapters/ch-001.proof.json # line-edited revision and issues
 ├── wiki/                      # linked human-readable projection
+│   └── guidance.md            # projected when optional guidance is set
 └── exports/                   # txt / pdf / epub
 ```
 

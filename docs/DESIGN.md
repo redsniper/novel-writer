@@ -93,7 +93,8 @@ Runtime data is never committed. `.python/` (uv-managed interpreter) and `node_m
 ├── artifacts/
 │   ├── overview.json       # StoryOverview
 │   ├── characters.json     # CharacterBundle
-│   └── outline.json        # OutlineBundle
+│   ├── outline.json        # OutlineBundle
+│   └── guidance.json       # optional WritingGuidance (negative list + samples)
 ├── chapters/
 │   ├── ch-001.json         # ChapterDraft: text, summary, continuity, versions
 │   └── ch-001.proof.json   # ProofreadResult + issues
@@ -101,6 +102,7 @@ Runtime data is never committed. `.python/` (uv-managed interpreter) and `node_m
 │   ├── overview.md
 │   ├── characters/<id>.md
 │   ├── outline.md
+│   ├── guidance.md         # only when optional guidance is non-empty
 │   └── chapters/ch-001.md
 ├── exports/
 │   └── <slug>.<txt|pdf|epub>
@@ -147,6 +149,10 @@ All models are Pydantic v2 and versioned by `schema_version`.
   content_rating.
 - `StoryBrief`: title, premise, genres, themes, setting, time_period, tone, pov, tense, audience,
   target_words, chapter_count, must_include, avoid, extra_notes.
+- `WritingGuidance` (optional): `negative` (`words`, `phrases`, `styles`, `notes`) plus
+  `reference_samples[]` (`id`, `scenario`, `text`, `notes`, `created_at`). Empty means the
+  feature is off. `ProjectState` keeps only `guidance_revision`, `negative_count` and
+  `reference_sample_count` so snapshots stay small.
 - `StoryOverview`: title, logline, synopsis (markdown), narrative_structure (five-act or nested),
   writing_style (voice, syntax, dialogue, imagery, banned devices), themes, setting, central
   conflict, stakes, ending_direction.
@@ -238,6 +244,10 @@ budgeted structure:
 - **Continuity slice**: chapter summaries up to N−1 (one line each), facts relevant by character/
   location keyword, open threads, foreshadowing due soon.
 - **Previous prose tail**: last ~600 characters, not the full prior chapter.
+- **Optional guidance**: when `guidance.json` is non-empty, the negative list is added to
+  chapter/proofread prompts and mechanically checked after generation; up to two reference
+  samples whose scenarios match the current chapter plan are added as craft references.
+  Empty or unrelated guidance adds nothing to the prompt.
 - **Hard budgets**: 30k chars for planning, 24k chars for chapters, 20k for proofread. Overflow
   drops low-priority continuity facts first and records a warning in the job.
 
@@ -289,6 +299,8 @@ CORS is limited to the Vite dev origin.
 | PUT | `/sessions/{id}/overview` | save overview edits |
 | PUT | `/sessions/{id}/characters` | save cast edits |
 | PUT | `/sessions/{id}/outline` | save outline edits |
+| GET | `/sessions/{id}/guidance` | read optional negative list + reference samples |
+| PUT | `/sessions/{id}/guidance` | save optional guidance (not stage-gated) |
 | POST | `/sessions/{id}/chapters` | generate next/selected chapter |
 | PUT | `/sessions/{id}/chapters/{n}` | save prose edits |
 | POST | `/sessions/{id}/chapters/{n}/proofread` | proofread one chapter |
@@ -336,6 +348,10 @@ Brand: **砚边 · Novel Writer** — the edge of the inkstone.
 - **Approval footer**: “保存修改 / 重新生成 / 确认并继续” with gate explanation.
 - **Generation state**: inline progress with stage-specific verbs, elapsed time, cancel; never a
   blocking modal.
+- **写作约束**: a title-bar button (also linked from the ideas stage) opens an optional dialog
+  with three negative-list editors (words, phrases, styles) and scenario reference samples.
+  Samples are selected per chapter by matching their scenario against the chapter plan; banned
+  words/phrases surface as chapter warnings and proofread issues.
 - **Empty/error/loading states** are designed, not afterthoughts.
 
 Accessibility: keyboard navigation, visible focus rings, 4.5:1 text contrast, reduced-motion

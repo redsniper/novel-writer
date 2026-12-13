@@ -13,6 +13,7 @@ export function ChaptersStage({
   actions,
   notify,
   refresh,
+  openGuidance,
 }: StageProps) {
   const [outline, setOutline] = useState<OutlineBundle | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -211,6 +212,16 @@ export function ChaptersStage({
               <h2>{plan?.title || chapter?.title || `第${selected}章`}</h2>
             </div>
             <div className="chapter-editor__meta">
+              {session.negative_count + session.reference_sample_count > 0 && (
+                <button
+                  type="button"
+                  className="text-link chapter-editor__guidance"
+                  onClick={openGuidance}
+                  title="本章会带上这些负向词条与场景参考样本"
+                >
+                  约束 {session.negative_count + session.reference_sample_count}
+                </button>
+              )}
               <span className={cx("word-meter", Boolean(target) && words > target * 1.25 && "is-over")}>
                 {formatNumber(words)}
                 <em>/ {target ? formatNumber(target) : "—"} 字</em>
@@ -257,6 +268,17 @@ export function ChaptersStage({
                 ))}
               </ol>
             </details>
+          )}
+
+          {chapter && chapter.warnings.length > 0 && (
+            <div className="chapter-warnings" role="status">
+              <strong>写作提示</strong>
+              <ul>
+                {chapter.warnings.map((warning, index) => (
+                  <li key={index}>{warning}</li>
+                ))}
+              </ul>
+            </div>
           )}
 
           {chapter ? (

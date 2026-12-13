@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import json
 
+from .guidance import negative_prompt_block, reference_prompt_block
 from .schemas import (
     ChapterPlan,
     CharacterBundle,
     ProjectState,
     StoryBrief,
     StoryOverview,
+    WritingGuidance,
 )
 
 BANNED_PHRASES = (
@@ -158,8 +160,18 @@ def chapter_system(
     previous_tail: str,
     continuity: str,
     language: str,
+    guidance: WritingGuidance | None = None,
 ) -> str:
     banned = "、".join(BANNED_PHRASES)
+    guidance_block = "\n\n".join(
+        block
+        for block in (
+            negative_prompt_block(guidance),
+            reference_prompt_block(guidance, plan),
+        )
+        if block
+    )
+    guidance_section = f"{guidance_block}\n\n" if guidance_block else ""
     return f"""你是这部小说的执笔作者。现在只写第 {plan.number} 章《{plan.title}》。
 {CRAFT_RULES}
 语言：{language}。目标字数：约 {plan.target_words} 字（中文字符计），允许上下浮动 25%。
@@ -185,30 +197,41 @@ def chapter_system(
 连续性台账：
 {continuity or "暂无。"}
 
-写作要求：
+{guidance_section}写作要求：
 1. 从本章计划的第一拍开始，完成所有 beats；可以增加过场，但不能跳过转折。
 2. 只写本章，不预告后续章节，不解决计划之外的悬念，不引入人物表之外的有名有姓的新角色。
 3. 场景要有地点、时间、人物动作与感官细节；对白要推进信息或关系。
 4. 开头三句内建立场景张力，结尾留下自然的翻页动力，但不要用廉价悬念句。
 5. 不要写章节标题、序号、摘要、作者按，也不要使用 Markdown 标题或代码块。
-6. 不要使用这些陈词滥调：{banned}。如果不可避免，换一个来自人物处境的表达。
-7. 输出前自检：时间线是否接上上一章？人物是否知道他不该知道的信息？伏笔是否按计划埋设/回收？
-8. text 只放小说正文；summary 写 200-350 字本章摘要；continuity_facts 记录客观事实；
+6. 若上文提供了负向清单，其中的禁用词、短语与写法是硬约束，出现即不合格；
+   必须换一种来自人物处境的表达。
+7. 不要使用这些陈词滥调：{banned}。如果不可避免，换一个来自人物处境的表达。
+8. 输出前自检：时间线是否接上上一章？人物是否知道他不该知道的信息？伏笔是否按计划埋设/回收？
+9. text 只放小说正文；summary 写 200-350 字本章摘要；continuity_facts 记录客观事实；
    character_states 记录章末人物状态；planted/paid_off 填本章实际处理的伏笔 id。
 """
 
 
-def chapter_repair_system(plan: ChapterPlan, issues: str) -> str:
+def chapter_repair_system(
+    plan: ChapterPlan,
+    issues: str,
+    guidance: WritingGuidance | None = None,
+) -> str:
+    negative_block = negative_prompt_block(guidance)
+    negative_section = f"{negative_block}\n\n" if negative_block else ""
+    negative_rule = (
+        "不得保留任何负向清单中的禁用词、短语或写法。\n" if negative_block else ""
+    )
     return f"""你是小说编辑，需要修复第 {plan.number} 章草稿的硬性问题。
 只修改必要部分，保留原有情节、人物和文风。不要删掉计划中的场景。
 本章计划：
 {_json(plan)}
 
-校验问题：
+{negative_section}校验问题：
 {issues}
 
 重写整章并返回完整结果；不要解释。保持纯小说正文，修正字数、格式、连续性或伏笔标记问题。
-"""
+{negative_rule}"""
 
 
 def outline_repair_system(issues: str) -> str:
@@ -261,14 +284,17 @@ def proofread_system(
     adjacent: str,
     audit_issues: str,
     feedback: str,
+    guidance: WritingGuidance | None = None,
 ) -> str:
+    negative_block = negative_prompt_block(guidance)
+    negative_section = f"{negative_block}\n\n" if negative_block else ""
     return f"""你是这部小说的文字编辑与连续性校对。请修订下面这一章，但不要改变情节事实。
 {CRAFT_RULES}
 
 全书基调与风格：
 {_json(brief)} / {_json(overview.style)}
 
-相邻章节摘要：
+{negative_section}相邻章节摘要：
 {adjacent or "无。"}
 
 一致性审计中与本章有关的问题：
@@ -288,11 +314,20 @@ def proofread_system(
 3. 保留原有情节、场景顺序、人物关系与伏笔；不新增重要事件或角色。
 4. 不把冷峻改成抒情，不把克制改成煽情；服从全书风格。
 5. 输出修订后的完整正文，不要只给差异；正文不含标题、序号、Markdown。
-6. issues 列出你实际修复或仍存疑的问题，change_summary 用 3-6 条说明主要修改。
+6. 若上文提供了负向清单，其中所有禁用词、短语与写法都必须替换；
+   不要为了换词而改变情节或人物语气。
+7. issues 列出你实际修复或仍存疑的问题，change_summary 用 3-6 条说明主要修改。
 """
 
 
-def chat_system(state: ProjectState, stage: str, artifact_excerpt: str) -> str:
+def chat_system(
+    state: ProjectState,
+    stage: str,
+    artifact_excerpt: str,
+    guidance: WritingGuidance | None = None,
+) -> str:
+    negative_block = negative_prompt_block(guidance)
+    negative_section = f"{negative_block}\n\n" if negative_block else ""
     return f"""你是小说项目「{state.title}」的创作搭档。当前阶段：{stage}。
 {CRAFT_RULES}
 
@@ -305,11 +340,12 @@ def chat_system(state: ProjectState, stage: str, artifact_excerpt: str) -> str:
 当前文档摘录：
 {artifact_excerpt or "暂无。"}
 
-回答要求：
+{negative_section}回答要求：
 - 用中文，简洁、具体，像编辑而不是客服。
 - 用户问创作问题时给出可执行建议；用户提出修改要求时，说明应修改哪个字段或使用“重新生成”。
 - 不要声称已经修改文件；你只有对话能力，修改由界面上的保存/生成操作完成。
 - 不要输出长篇正文；如果用户要求续写，引导他到正文阶段生成。
+- 若上文提供了负向清单，给建议时不要推荐其中禁止的表达或写法。
 """
 
 

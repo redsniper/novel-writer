@@ -97,3 +97,12 @@ Real-session UI: `docs/screenshots/real-library.jpg`, `real-workspace.jpg`, `rea
 - App Store packaging/notarization is out of scope; `npm run dev` / `npm start` is the supported
   desktop run path.
 - Wiki pages are a projection; edits are made through the UI and canonical JSON.
+
+## 6. Optional writing guidance checks (2026-12-13)
+
+- Backend: guidance schema/store/API roundtrip, empty-is-inert behavior, prompt injection,
+  reference-sample matching, banned word/phrase detection, proofread and audit findings.
+- Renderer: guidance dialog edits a negative word and a scene sample, saves the full payload,
+  and closes on success.
+- Electron blackbox: opens the guidance dialog, adds a banned phrase and a scene sample through
+  the real UI, saves, and confirms the title-bar count before continuing the full pipeline.

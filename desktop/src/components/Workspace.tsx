@@ -14,6 +14,7 @@ import { Icon } from "./Icons";
 import { Badge, Button, IconButton } from "./ui";
 import { StageRail } from "./StageRail";
 import { ChatPanel } from "./ChatPanel";
+import { WritingGuidanceDialog } from "./WritingGuidanceDialog";
 import { IdeasStage } from "./stage/IdeasStage";
 import { OverviewStage } from "./stage/OverviewStage";
 import { CharactersStage } from "./stage/CharactersStage";
@@ -51,6 +52,7 @@ export function Workspace({
   const [activeStage, setActiveStage] = useState<StageName>(session.stage);
   const [busy, setBusy] = useState(false);
   const [chatOpen, setChatOpen] = useState(true);
+  const [guidanceOpen, setGuidanceOpen] = useState(false);
   const [streamText, setStreamText] = useState("");
   const [streamJobId, setStreamJobId] = useState("");
   const sessionRef = useRef(session);
@@ -380,6 +382,7 @@ export function Workspace({
     notify,
     refresh,
     goStage: setActiveStage,
+    openGuidance: () => setGuidanceOpen(true),
   };
 
   return (
@@ -405,6 +408,17 @@ export function Workspace({
             <strong>{session.written_chapters}</strong>
             <span>/ {session.planned_chapters || "—"} 章</span>
           </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<Icon name="edit" size={15} />}
+            onClick={() => setGuidanceOpen(true)}
+          >
+            写作约束
+            {session.negative_count + session.reference_sample_count > 0
+              ? ` · ${session.negative_count + session.reference_sample_count}`
+              : ""}
+          </Button>
           {config?.fake_llm && <Badge tone="gold">演示</Badge>}
           <Button
             variant="ghost"
@@ -490,6 +504,15 @@ export function Workspace({
           />
         )}
       </div>
+
+      <WritingGuidanceDialog
+        open={guidanceOpen}
+        session={session}
+        blocked={Boolean(activeJob)}
+        onClose={() => setGuidanceOpen(false)}
+        onSaved={onSession}
+        notify={notify}
+      />
     </div>
   );
 }

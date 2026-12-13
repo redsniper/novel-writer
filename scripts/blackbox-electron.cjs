@@ -86,6 +86,22 @@ async function main() {
     assert.match(await page.locator('.workspace-title__name').innerText(), /雾港|长篇/);
     await shot('01-ideas.png');
 
+    // Optional writing guidance: the dialog must be usable and persist counts.
+    await click('写作约束', true);
+    await page
+      .getByPlaceholder('例如：不禁、仿佛、深深地')
+      .fill('命运的齿轮');
+    await page.getByRole('button', { name: '添加', exact: true }).first().click();
+    await click('添加参考样本');
+    await page.getByPlaceholder(/适用场景/).fill('雨夜对峙');
+    await page
+      .getByPlaceholder(/粘贴一段/)
+      .fill('雨从站台边缘斜进来，他把伞收了一半，没有看她。');
+    await shot('00-guidance.png');
+    await click('保存约束');
+    await wait(900);
+    await hasText('写作约束 · 2');
+
     await click('保存并确认');
     await wait(900);
     await click('生成故事梗概');
