@@ -4,6 +4,22 @@ An independent reviewer audited the backend, Electron shell and renderer after t
 vertical slice. The review was read-only; every accepted finding below was fixed and covered
 by a test where practical.
 
+## Review principles
+
+Every self-review and independent review checks these principles before a commit is approved:
+
+1. **No confidential content is checked in.** API keys, tokens, passwords, private keys,
+   credentials, personal data, and local secret files must not appear in source, tests,
+   fixtures, documentation, screenshots, commit messages, or git history. Real values belong in
+   environment variables, an external key file, or ignored `.temp/` files. If a secret is found,
+   remove it from the working tree and history, rotate the credential, and record the cleanup.
+2. **Review gates stay explicit.** User confirmation, stage prerequisites and validation remain
+   mandatory; no model output or UI shortcut may silently bypass them.
+3. **Behavior changes are tested.** New or changed behavior needs unit/integration coverage, and
+   the relevant local test, typecheck or blackbox gate must pass.
+4. **Canonical data stays canonical.** JSON artifacts, `state.json` and the append-only log are
+   the source of truth; wiki pages and UI projections are derived and must remain consistent.
+
 | # | Severity | Finding | Resolution |
 |---|----------|---------|------------|
 | 1 | High | Reopening an upstream stage hid its artifact; regeneration was then refused because downstream artifacts existed, leaving no editor. | Artifact read endpoints now return `null` for “not generated” and the UI always loads existing artifacts, including `ready` stages after reopen. The editor remains available for manual repair. |

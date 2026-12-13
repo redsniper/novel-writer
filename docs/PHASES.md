@@ -5,7 +5,8 @@ Each phase is a vertical, reviewable increment. The cycle is mandatory:
 1. Design note (this file + `docs/DESIGN.md` sections)
 2. Implementation
 3. Unit + integration tests
-4. Code review (self-review plus independent subagent review for phases 2, 5, 6, 8)
+4. Code review (self-review plus independent subagent review for phases 2, 5, 6, 8),
+   including the confidential-content check in `docs/REVIEW.md`
 5. Commit
 6. Blackbox check
 7. Acceptance note in `docs/ACCEPTANCE.md`

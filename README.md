@@ -184,6 +184,9 @@ context from these files rather than replaying a long chat history.
 - The preload exposes the launch token to the renderer, but not arbitrary filesystem or shell
   access. Export saving is constrained to the project `exports/` directory.
 - No keys are logged or persisted. `sanitize_error` redacts credential-looking strings.
+- Code review includes a confidential-content check: keys, tokens, passwords, private keys and
+  personal data must live in environment variables, an external key file, or ignored `.temp/`
+  files — never in tracked source, docs, tests, screenshots, commit messages or git history.
 - The Chromium sandbox is disabled **only** when `DSH_SESSION_ID` is present (agent
   development harness) or `NOVEL_WRITER_NO_SANDBOX=1`; a normal packaged app keeps it on.
   Electron profile/cache data lives in `.temp/electron/`, not `~/Library`.
