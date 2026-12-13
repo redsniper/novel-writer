@@ -210,3 +210,7 @@ docs/                design, phases, acceptance
 scripts/             bootstrap, smoke, blackbox, test helpers
 .temp/               ignored runtime data (sessions, logs, profiles, screenshots)
 ```
+
+## License
+
+Released under the [MIT License](LICENSE). © 2026 redsniper.
