@@ -35,6 +35,7 @@ from .schemas import (
     WritingStyle,
     count_words,
 )
+from .usage import estimate_usage
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -495,6 +496,47 @@ class FakeRuntime:
         timeout: float = 600.0,
         thinking: bool = True,
         on_delta=None,
+        on_usage=None,
+    ) -> T:
+        result = await self._structured(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            schema=schema,
+            purpose=purpose,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            timeout=timeout,
+            thinking=thinking,
+            on_delta=on_delta,
+        )
+        if on_usage is not None:
+            output = (
+                result.model_dump_json()
+                if isinstance(result, BaseModel)
+                else str(result)
+            )
+            on_usage(
+                estimate_usage(
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    output=output,
+                    model="fake",
+                )
+            )
+        return result
+
+    async def _structured(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        schema: type[T],
+        purpose: str = "",
+        temperature: float = 0.45,
+        max_tokens: int = 16000,
+        timeout: float = 600.0,
+        thinking: bool = True,
+        on_delta=None,
     ) -> T:
         await asyncio.sleep(0)
         if on_delta:
@@ -643,6 +685,36 @@ class FakeRuntime:
         raise RuntimeError(f"FakeRuntime 未实现 schema: {name}")
 
     async def chat(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float = 0.65,
+        max_tokens: int = 4000,
+        timeout: float = 300.0,
+        on_delta=None,
+        on_usage=None,
+    ) -> str:
+        text = await self._chat(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            timeout=timeout,
+            on_delta=on_delta,
+        )
+        if on_usage is not None:
+            on_usage(
+                estimate_usage(
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    output=text,
+                    model="fake",
+                )
+            )
+        return text
+
+    async def _chat(
         self,
         *,
         system_prompt: str,

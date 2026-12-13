@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from collections import defaultdict
-from typing import ClassVar
+from typing import ClassVar, TypeVar
+
+from pydantic import BaseModel
 
 from ..config import new_id, sanitize_error, utc_now
 from .agents import Runtime
@@ -55,6 +58,8 @@ from .schemas import (
     ProofreadResult,
     StoryBrief,
     StoryOverview,
+    TokenUsage,
+    UsageReport,
     WritingGuidance,
     count_words,
     normalize_prose,
@@ -87,6 +92,9 @@ from .validation import (
     validate_proofread,
 )
 from .wiki import WikiWriter
+from .usage import UsageRecorder, estimate_usage
+
+TModel = TypeVar("TModel", bound=BaseModel)
 
 
 class NovelService:
@@ -107,6 +115,14 @@ class NovelService:
         self.bus = bus
         self.settings = settings
         self._write_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self.usage = UsageRecorder(
+            store,
+            model=(
+                "fake"
+                if getattr(settings, "fake_llm", False)
+                else getattr(settings, "model_id", "")
+            ),
+        )
 
     # ------------------------------------------------------------------
     # Reads and lifecycle
@@ -178,6 +194,147 @@ class NovelService:
     def _publish_state(self, state: ProjectState) -> None:
         self.bus.publish(state.id, "state", {"state": state.model_dump(mode="json")})
 
+    # ------------------------------------------------------------------
+    # Token usage
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _duration_ms(started: float) -> int:
+        return max(0, int((time.perf_counter() - started) * 1000))
+
+    def _record_model_usage(
+        self,
+        ctx: JobContext,
+        *,
+        stage: str,
+        purpose: str,
+        usage: TokenUsage,
+        duration_ms: int,
+    ) -> None:
+        record, summary = self.usage.record(
+            session_id=ctx.job.session_id,
+            job_id=ctx.job.id,
+            stage=stage,
+            purpose=purpose,
+            usage=usage,
+            duration_ms=duration_ms,
+        )
+        self.bus.publish(
+            ctx.job.session_id,
+            "usage",
+            {
+                "summary": summary.model_dump(mode="json"),
+                "call": record.model_dump(mode="json"),
+            },
+        )
+
+    async def _structured(
+        self,
+        ctx: JobContext,
+        *,
+        stage: str,
+        purpose: str,
+        **kwargs,
+    ) -> TModel:
+        """Run one structured call and place it in the book's usage ledger."""
+        started = time.perf_counter()
+        captured: list[TokenUsage] = []
+        try:
+            result = await self.runtime.structured(
+                purpose=purpose,
+                on_usage=captured.append,
+                **kwargs,
+            )
+        except Exception as exc:
+            duration_ms = self._duration_ms(started)
+            if captured:
+                self._record_model_usage(
+                    ctx,
+                    stage=stage,
+                    purpose=purpose,
+                    usage=captured[-1],
+                    duration_ms=duration_ms,
+                )
+            self.usage.log_failure(
+                session_id=ctx.job.session_id,
+                job_id=ctx.job.id,
+                stage=stage,
+                purpose=purpose,
+                duration_ms=duration_ms,
+                error=exc,
+            )
+            raise
+
+        usage = captured[-1] if captured else estimate_usage(
+            system_prompt=str(kwargs.get("system_prompt", "")),
+            user_prompt=str(kwargs.get("user_prompt", "")),
+            output=(
+                result.model_dump_json()
+                if isinstance(result, BaseModel)
+                else str(result)
+            ),
+            model=self.usage.model,
+        )
+        self._record_model_usage(
+            ctx,
+            stage=stage,
+            purpose=purpose,
+            usage=usage,
+            duration_ms=self._duration_ms(started),
+        )
+        return result
+
+    async def _chat(
+        self,
+        ctx: JobContext,
+        *,
+        stage: str,
+        purpose: str,
+        **kwargs,
+    ) -> str:
+        """Run one chat call and place it in the book's usage ledger."""
+        started = time.perf_counter()
+        captured: list[TokenUsage] = []
+        try:
+            answer = await self.runtime.chat(on_usage=captured.append, **kwargs)
+        except Exception as exc:
+            duration_ms = self._duration_ms(started)
+            if captured:
+                self._record_model_usage(
+                    ctx,
+                    stage=stage,
+                    purpose=purpose,
+                    usage=captured[-1],
+                    duration_ms=duration_ms,
+                )
+            self.usage.log_failure(
+                session_id=ctx.job.session_id,
+                job_id=ctx.job.id,
+                stage=stage,
+                purpose=purpose,
+                duration_ms=duration_ms,
+                error=exc,
+            )
+            raise
+
+        usage = captured[-1] if captured else estimate_usage(
+            system_prompt=str(kwargs.get("system_prompt", "")),
+            user_prompt=str(kwargs.get("user_prompt", "")),
+            output=answer,
+            model=self.usage.model,
+        )
+        self._record_model_usage(
+            ctx,
+            stage=stage,
+            purpose=purpose,
+            usage=usage,
+            duration_ms=self._duration_ms(started),
+        )
+        return answer
+
+    def get_usage(self, session_id: str, limit: int = 50) -> UsageReport:
+        self.store.session_dir(session_id)
+        return self.usage.report(session_id, limit=limit)
+
     def _append_message(self, session_id: str, message: ChatMessage) -> None:
         self.store.append_message(session_id, message)
         self.bus.publish(
@@ -246,11 +403,13 @@ class NovelService:
         history_text = chat_history(history, limit=10, max_chars=9000)
         user = f"此前的对话：\n{history_text or '（这是第一轮）'}\n\n用户新消息：\n{message}\n\n请更新需求卡并回复。"
         await ctx.progress("正在理解你的构想…", 15)
-        result = await self.runtime.structured(
+        result = await self._structured(
+            ctx,
+            stage="ideas",
+            purpose="需求梳理",
             system_prompt=system,
             user_prompt=user,
             schema=IntakeOutput,
-            purpose="需求梳理",
             temperature=0.4,
             max_tokens=8000,
             timeout=300,
@@ -357,7 +516,10 @@ class NovelService:
         async def on_delta(chunk: str) -> None:
             await ctx.delta(chunk)
 
-        answer = await self.runtime.chat(
+        answer = await self._chat(
+            ctx,
+            stage=state.stage,
+            purpose="创作对话",
             system_prompt=system,
             user_prompt=user,
             temperature=0.65,
@@ -650,11 +812,13 @@ class NovelService:
             f"\n用户的补充要求：{feedback or '无'}\n"
             "梗概要能直接支撑后续章纲，不要写章节列表。"
         )
-        result = await self.runtime.structured(
+        result = await self._structured(
+            ctx,
+            stage="overview",
+            purpose="故事梗概",
             system_prompt=system,
             user_prompt=user,
             schema=StoryOverview,
-            purpose="故事梗概",
             temperature=0.55,
             max_tokens=24000,
             timeout=600,
@@ -668,11 +832,13 @@ class NovelService:
                 + "\n\n上一版存在以下问题，请完整重写并修复：\n"
                 + format_issues(issues)
             )
-            result = await self.runtime.structured(
+            result = await self._structured(
+                ctx,
+                stage="overview",
+                purpose="故事梗概修订",
                 system_prompt=repair_system,
                 user_prompt=f"上一版：\n{as_json(result)}\n\n用户要求：{feedback or '无'}\n请完整重写。",
                 schema=StoryOverview,
-                purpose="故事梗概修订",
                 temperature=0.35,
                 max_tokens=24000,
                 timeout=600,
@@ -724,11 +890,13 @@ class NovelService:
         await ctx.progress("正在设计人物关系与弧光…", 20)
         system = characters_system(state.brief, overview)
         user = f"请为《{overview.title}》设计主要人物。\n补充要求：{feedback or '无'}"
-        result = await self.runtime.structured(
+        result = await self._structured(
+            ctx,
+            stage="characters",
+            purpose="人物设计",
             system_prompt=system,
             user_prompt=user,
             schema=CharacterBundle,
-            purpose="人物设计",
             temperature=0.6,
             max_tokens=24000,
             timeout=600,
@@ -742,11 +910,13 @@ class NovelService:
                 + "\n\n上一版存在以下问题，请完整重写：\n"
                 + format_issues(issues)
             )
-            result = await self.runtime.structured(
+            result = await self._structured(
+                ctx,
+                stage="characters",
+                purpose="人物设计修订",
                 system_prompt=repair_system,
                 user_prompt=f"上一版：\n{as_json(result)}\n\n请完整重写人物表。",
                 schema=CharacterBundle,
-                purpose="人物设计修订",
                 temperature=0.35,
                 max_tokens=24000,
                 timeout=600,
@@ -801,11 +971,13 @@ class NovelService:
             f"请生成 {state.brief.chapter_count} 章的五幕章纲，总目标约 {state.brief.target_words} 字。"
             f"\n补充要求：{feedback or '无'}"
         )
-        result = await self.runtime.structured(
+        result = await self._structured(
+            ctx,
+            stage="outline",
+            purpose="五幕章纲",
             system_prompt=system,
             user_prompt=user,
             schema=OutlineBundle,
-            purpose="五幕章纲",
             temperature=0.45,
             max_tokens=32000,
             timeout=900,
@@ -820,7 +992,10 @@ class NovelService:
                 + "\n\n上一版存在以下问题，请完整重写并修复：\n"
                 + format_issues(issues)
             )
-            result = await self.runtime.structured(
+            result = await self._structured(
+                ctx,
+                stage="outline",
+                purpose="章纲修订",
                 system_prompt=repair_system,
                 user_prompt=(
                     f"上一版章纲：\n{as_json(result)}\n\n"
@@ -828,7 +1003,6 @@ class NovelService:
                     "请返回修正后的完整章纲，章节数不变。"
                 ),
                 schema=OutlineBundle,
-                purpose="章纲修订",
                 temperature=0.3,
                 max_tokens=32000,
                 timeout=900,
@@ -1320,11 +1494,13 @@ class NovelService:
                 f"现在写第{number}章，目标约 {plan.target_words} 字。"
             )
             await ctx.progress(f"正在写第 {number} 章…", 15)
-            output = await self.runtime.structured(
+            output = await self._structured(
+                ctx,
+                stage="chapters",
+                purpose=f"第{number}章正文",
                 system_prompt=system,
                 user_prompt=user,
                 schema=ChapterOutput,
-                purpose=f"第{number}章正文",
                 temperature=0.85,
                 max_tokens=64000,
                 timeout=1200,
@@ -1346,14 +1522,16 @@ class NovelService:
                 repair_system = chapter_repair_system(
                     plan, repair_issues, guidance=guidance
                 )
-                repaired = await self.runtime.structured(
+                repaired = await self._structured(
+                    ctx,
+                    stage="chapters",
+                    purpose=f"第{number}章修订",
                     system_prompt=repair_system,
                     user_prompt=(
                         f"上一版：\n{as_json(output)}\n\n"
                         f"问题：\n{repair_issues}\n\n请返回修复后的完整章节。"
                     ),
                     schema=type(output),
-                    purpose=f"第{number}章修订",
                     temperature=0.35,
                     max_tokens=64000,
                     timeout=1200,
@@ -1542,11 +1720,13 @@ class NovelService:
             system = audit_system(
                 state.brief, overview, as_json(outline), chapter_digest(chapters)
             )
-            result = await self.runtime.structured(
+            result = await self._structured(
+                ctx,
+                stage="proofread",
+                purpose="一致性审计",
                 system_prompt=system,
                 user_prompt="请完成一致性审计，只报告确实存在的问题。",
                 schema=ConsistencyAudit,
-                purpose="一致性审计",
                 temperature=0.2,
                 max_tokens=12000,
                 timeout=600,
@@ -1664,11 +1844,13 @@ class NovelService:
                 guidance=guidance,
             )
             await ctx.progress(f"正在校对第 {number} 章…", 20)
-            output = await self.runtime.structured(
+            output = await self._structured(
+                ctx,
+                stage="proofread",
+                purpose=f"第{number}章校对",
                 system_prompt=system,
                 user_prompt=f"请校对第{number}章，保留情节，只做必要的文字与连续性修订。",
                 schema=ProofreadOutput,
-                purpose=f"第{number}章校对",
                 temperature=0.35,
                 max_tokens=20000,
                 timeout=900,
@@ -1686,13 +1868,15 @@ class NovelService:
                         for part in (repair_notes, negative_hits_text(hits))
                         if part
                     )
-                repaired = await self.runtime.structured(
+                repaired = await self._structured(
+                    ctx,
+                    stage="proofread",
+                    purpose=f"第{number}章校对修订",
                     system_prompt=system
                     + "\n\n上一版存在以下硬性问题：\n"
                     + repair_notes,
                     user_prompt=f"上一版：\n{as_json(output)}\n\n请返回修复后的完整校对稿。",
                     schema=ProofreadOutput,
-                    purpose=f"第{number}章校对修订",
                     temperature=0.25,
                     max_tokens=20000,
                     timeout=900,

@@ -322,6 +322,58 @@ export interface JobRecord {
   result: Record<string, unknown>;
 }
 
+export interface UsageCall {
+  id: string;
+  session_id: string;
+  job_id: string;
+  stage: string;
+  purpose: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_hit_tokens: number;
+  cache_miss_tokens: number;
+  total_tokens: number;
+  cache_hit_rate: number;
+  duration_ms: number;
+  estimated: boolean;
+  created_at: string;
+}
+
+export interface UsageStageSummary {
+  stage: string;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_hit_tokens: number;
+  cache_miss_tokens: number;
+  total_tokens: number;
+  cache_hit_rate: number;
+  duration_ms: number;
+  estimated_calls: number;
+}
+
+export interface UsageSummary {
+  session_id: string;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_hit_tokens: number;
+  cache_miss_tokens: number;
+  total_tokens: number;
+  cache_hit_rate: number;
+  duration_ms: number;
+  estimated_calls: number;
+  model: string;
+  updated_at: string;
+  by_stage: UsageStageSummary[];
+}
+
+export interface UsageReport {
+  summary: UsageSummary;
+  calls: UsageCall[];
+}
+
 export interface ExportResult {
   record: ExportRecord;
   file_path: string;

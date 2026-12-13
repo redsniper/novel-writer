@@ -29,6 +29,7 @@ from .schemas import (
     ProjectSummary,
     ProofreadResult,
     StoryOverview,
+    UsageRecord,
     WritingGuidance,
 )
 from .stages import ensure_stages, new_stage_states, stage_label
@@ -412,6 +413,41 @@ class SessionStore:
             )
         except OSError:
             return 0
+
+    # -- token usage ------------------------------------------------------
+    def append_usage(self, session_id: str, record: UsageRecord) -> None:
+        """Append one model-call usage record to the project ledger."""
+        path = self._path(session_id, "usage.jsonl")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(
+                json.dumps(record.model_dump(mode="json"), ensure_ascii=False) + "\n"
+            )
+            handle.flush()
+            os.fsync(handle.fileno())
+
+    def load_usage(
+        self, session_id: str, limit: int | None = None
+    ) -> list[UsageRecord]:
+        """Read the ledger in append order, skipping malformed lines."""
+        path = self._path(session_id, "usage.jsonl")
+        if not path.is_file():
+            return []
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError as exc:
+            raise StoreError(f"无法读取用量记录: {exc}", code="CORRUPT_ARTIFACT") from exc
+        if limit is not None and limit > 0:
+            lines = lines[-limit:]
+        records: list[UsageRecord] = []
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                records.append(UsageRecord.model_validate(json.loads(line)))
+            except (json.JSONDecodeError, ValidationError):
+                continue
+        return records
 
     # -- jobs -------------------------------------------------------------
     def save_jobs(self, session_id: str, jobs: Iterable[JobRecord]) -> None:

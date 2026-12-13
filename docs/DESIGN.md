@@ -87,6 +87,7 @@ Runtime data is never committed. `.python/` (uv-managed interpreter) and `node_m
 ├── log.md                  # append-only action log
 ├── state.json              # canonical project state (no chapter prose)
 ├── jobs.json               # last job records; running jobs marked interrupted on boot
+├── usage.jsonl             # per-call token ledger: input/output/cache/estimated
 ├── raw/
 │   ├── brief-seed.md       # immutable first user idea
 │   └── conversation/       # JSONL chat transcript (UI replay only)
@@ -211,6 +212,12 @@ API key resolution (never persisted in the repo):
 
 Secrets are never logged, returned, or written to session files.
 
+Each successful call reports the provider's `usage` payload (input, output and cached-input
+tokens) to the service's usage recorder. The recorder appends one JSON line to `usage.jsonl`,
+writes one structured `llm_call` line to the backend log, and publishes a `usage` event. The
+summary is per book and includes per-stage totals, cache-hit rate and duration. When the provider
+returns no usage (or in demo mode), counts are character-based estimates and are marked as such.
+
 ### 5.2 Stage agents and structured output
 
 Each stage uses AgentScope `reply(..., structured_schema=...)` with a Pydantic model. The final
@@ -261,10 +268,11 @@ Long model calls run as asyncio jobs, one per project.
 `POST` generation endpoints return `202 {job_id}`. The frontend opens one SSE stream
 (`GET /api/sessions/{id}/events`) and receives:
 
-- `snapshot`: current state + active job + last 50 events (reconnect-safe);
+- `snapshot`: current state + active job + usage ledger + last 50 events (reconnect-safe);
 - `job`: queued/running/succeeded/failed/cancelled;
 - `delta`: text deltas for chat/streamed prose (never chain-of-thought);
 - `artifact`: saved artifact kind + revision;
+- `usage`: accumulated tokens for the book plus the call that just finished;
 - `log`: human-readable progress (`正在校验章纲…`);
 - `error`: actionable message.
 
@@ -309,6 +317,7 @@ CORS is limited to the Vite dev origin.
 | POST | `/sessions/{id}/exports` | render selected format |
 | GET | `/sessions/{id}/exports/{fmt}` | download |
 | GET | `/sessions/{id}/jobs` | active/recent job records |
+| GET | `/sessions/{id}/usage` | accumulated token ledger + recent calls |
 
 Errors use `{code, message, detail, retryable}` with stable codes (`STAGE_LOCKED`,
 `VALIDATION_FAILED`, `MODEL_UNAVAILABLE`, `JOB_RUNNING`, …).
@@ -352,6 +361,9 @@ Brand: **砚边 · Novel Writer** — the edge of the inkstone.
   with three negative-list editors (words, phrases, styles) and scenario reference samples.
   Samples are selected per chapter by matching their scenario against the chapter plan; banned
   words/phrases surface as chapter warnings and proofread issues.
+- **Token 用量**: a live title-bar chip shows the running total for the current book. It opens a
+  ledger with input/output/cache-hit composition, per-stage totals, cache-hit rate and the most
+  recent calls. Demo-mode estimates are explicitly marked.
 - **Empty/error/loading states** are designed, not afterthoughts.
 
 Accessibility: keyboard navigation, visible focus rings, 4.5:1 text contrast, reduced-motion

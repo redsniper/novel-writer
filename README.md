@@ -28,6 +28,13 @@ Two project-level writing settings are optional and can be left empty:
 Open **写作约束** in the workspace top bar (or from the ideas stage) to manage both. Empty lists
 have no effect on the existing workflow.
 
+Every model call is also metered. Input, output, cached-input and cache-miss tokens, wall-clock
+duration and the stage that caused the call are appended to the project's `usage.jsonl`, written
+to the backend log as a structured `llm_call` line, and pushed live to the workspace. The
+**用量** chip in the top bar shows the running total for the current book; it opens a per-stage
+ledger with cache-hit rate and recent calls. Demo mode estimates tokens from character counts
+and marks them **估算**.
+
 ![书桌](docs/screenshots/library.jpg)
 
 More views: [人物工作台](docs/screenshots/characters.jpg) · [校对](docs/screenshots/proofread.jpg) ·
@@ -160,6 +167,7 @@ The blackbox test creates all temporary sessions, profiles and screenshots under
 ├── SCHEMA.md                  # llm-wiki schema for this novel
 ├── index.md                   # catalog of every artifact and wiki page
 ├── log.md                     # append-only generation/edit/approve/export log
+├── usage.jsonl                # per-call token usage ledger (input/output/cache)
 ├── raw/brief-seed.md          # immutable first idea
 ├── raw/conversation/          # chat transcript for UI replay
 ├── artifacts/                 # overview.json, characters.json, outline.json, audit.json

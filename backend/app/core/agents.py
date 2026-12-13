@@ -14,9 +14,11 @@ from pydantic import BaseModel
 
 from ..config import MODEL_CONTEXT_WINDOW, Settings, sanitize_error
 from .prompts import BANNED_PHRASES  # noqa: F401  (kept near prompt policy)
+from .schemas import TokenUsage
 
 T = TypeVar("T", bound=BaseModel)
 DeltaCallback = Callable[[str], Awaitable[None]]
+UsageCallback = Callable[[TokenUsage], None]
 
 
 class ModelUnavailable(RuntimeError):
@@ -40,6 +42,7 @@ class Runtime(Protocol):
         timeout: float = 600.0,
         thinking: bool = True,
         on_delta: DeltaCallback | None = None,
+        on_usage: UsageCallback | None = None,
     ) -> T: ...
 
     async def chat(
@@ -51,6 +54,7 @@ class Runtime(Protocol):
         max_tokens: int = 4000,
         timeout: float = 300.0,
         on_delta: DeltaCallback | None = None,
+        on_usage: UsageCallback | None = None,
     ) -> str: ...
 
 
@@ -103,6 +107,26 @@ class AgentScopeRuntime:
             toolkit=Toolkit(),
         )
 
+    def _report_usage(self, message, on_usage: UsageCallback | None) -> None:
+        """Forward the provider's token accounting for one completed call."""
+        usage = getattr(message, "usage", None)
+        if usage is None or on_usage is None:
+            return
+        input_tokens = max(0, int(getattr(usage, "input_tokens", 0) or 0))
+        cache_hit_tokens = min(
+            input_tokens, max(0, int(getattr(usage, "cache_input_tokens", 0) or 0))
+        )
+        on_usage(
+            TokenUsage(
+                input_tokens=input_tokens,
+                output_tokens=max(0, int(getattr(usage, "output_tokens", 0) or 0)),
+                cache_hit_tokens=cache_hit_tokens,
+                cache_miss_tokens=input_tokens - cache_hit_tokens,
+                estimated=False,
+                model=self.settings.model_id,
+            )
+        )
+
     async def structured(
         self,
         *,
@@ -115,6 +139,7 @@ class AgentScopeRuntime:
         timeout: float = 600.0,
         thinking: bool = True,
         on_delta: DeltaCallback | None = None,
+        on_usage: UsageCallback | None = None,
     ) -> T:
         from agentscope.message import UserMsg
 
@@ -137,6 +162,9 @@ class AgentScopeRuntime:
             raise
         except Exception as exc:  # AgentScope/provider exceptions vary
             raise ModelError(sanitize_error(exc)) from exc
+        # Record usage before validation: the provider already billed this
+        # call even when the structured payload later fails to validate.
+        self._report_usage(message, on_usage)
         data = message.structured_output
         if not data:
             raise ModelError(
@@ -156,16 +184,18 @@ class AgentScopeRuntime:
         max_tokens: int = 4000,
         timeout: float = 300.0,
         on_delta: DeltaCallback | None = None,
+        on_usage: UsageCallback | None = None,
     ) -> str:
         from agentscope.event import TextBlockDeltaEvent
         from agentscope.message import UserMsg
 
         agent = await self._agent(system_prompt, temperature, max_tokens)
         final_text = ""
+        final_message = None
         try:
 
             async def _run() -> None:
-                nonlocal final_text
+                nonlocal final_text, final_message
                 async for event in agent.reply_stream(
                     UserMsg("user", user_prompt), yield_final_msg=True
                 ):
@@ -174,12 +204,14 @@ class AgentScopeRuntime:
                             await on_delta(event.delta)
                     elif hasattr(event, "get_text_content"):
                         final_text = event.get_text_content() or final_text
+                        final_message = event
 
             await asyncio.wait_for(_run(), timeout=timeout)
         except TimeoutError as exc:
             raise ModelError("对话超时，请重试。") from exc
         except Exception as exc:
             raise ModelError(sanitize_error(exc)) from exc
+        self._report_usage(final_message, on_usage)
         return final_text.strip()
 
 

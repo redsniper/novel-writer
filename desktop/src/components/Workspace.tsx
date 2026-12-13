@@ -5,16 +5,25 @@ import type {
   JobRecord,
   ProjectState,
   StageName,
+  UsageCall,
+  UsageReport,
+  UsageSummary,
 } from "../lib/types";
 import { api, ApiError } from "../lib/api";
 import { useSessionStream } from "../lib/useSessionStream";
-import { formatNumber, stageIndex } from "../lib/format";
+import {
+  formatCompactNumber,
+  formatNumber,
+  formatPercent,
+  stageIndex,
+} from "../lib/format";
 import { STAGES } from "../lib/types";
 import { Icon } from "./Icons";
 import { Badge, Button, IconButton } from "./ui";
 import { StageRail } from "./StageRail";
 import { ChatPanel } from "./ChatPanel";
 import { WritingGuidanceDialog } from "./WritingGuidanceDialog";
+import { TokenUsageDialog } from "./TokenUsageDialog";
 import { IdeasStage } from "./stage/IdeasStage";
 import { OverviewStage } from "./stage/OverviewStage";
 import { CharactersStage } from "./stage/CharactersStage";
@@ -53,6 +62,8 @@ export function Workspace({
   const [busy, setBusy] = useState(false);
   const [chatOpen, setChatOpen] = useState(true);
   const [guidanceOpen, setGuidanceOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [usage, setUsage] = useState<UsageReport | null>(null);
   const [streamText, setStreamText] = useState("");
   const [streamJobId, setStreamJobId] = useState("");
   const sessionRef = useRef(session);
@@ -69,14 +80,16 @@ export function Workspace({
 
   const refresh = useCallback(async () => {
     try {
-      const [next, nextMessages, nextJobs] = await Promise.all([
+      const [next, nextMessages, nextJobs, nextUsage] = await Promise.all([
         api.getSession(sessionRef.current.id),
         api.getMessages(sessionRef.current.id),
         api.getJobs(sessionRef.current.id),
+        api.getUsage(sessionRef.current.id),
       ]);
       onSession(next);
       setMessages(nextMessages);
       setJobs(nextJobs);
+      setUsage(nextUsage);
     } catch (error) {
       notify(apiMessage(error), "error");
     }
@@ -86,13 +99,15 @@ export function Workspace({
     let cancelled = false;
     async function load() {
       try {
-        const [nextMessages, nextJobs] = await Promise.all([
+        const [nextMessages, nextJobs, nextUsage] = await Promise.all([
           api.getMessages(session.id),
           api.getJobs(session.id),
+          api.getUsage(session.id),
         ]);
         if (!cancelled) {
           setMessages(nextMessages);
           setJobs(nextJobs);
+          setUsage(nextUsage);
         }
       } catch (error) {
         if (!cancelled) notify(apiMessage(error), "error");
@@ -102,6 +117,7 @@ export function Workspace({
     setActiveStage(session.stage);
     setStreamText("");
     setStreamJobId("");
+    setUsage(null);
     return () => {
       cancelled = true;
     };
@@ -118,6 +134,7 @@ export function Workspace({
       if (event.type === "snapshot") {
         if (data.state) onSession(data.state as ProjectState);
         if (Array.isArray(data.jobs)) setJobs(data.jobs as JobRecord[]);
+        if (data.usage) setUsage(data.usage as UsageReport);
         // A reply may have landed while the stream was disconnected; the
         // snapshot's recent events are intentionally lossy, so re-read the
         // persisted transcript.
@@ -125,6 +142,20 @@ export function Workspace({
           .getMessages(sessionRef.current.id)
           .then(setMessages)
           .catch(() => undefined);
+        return;
+      }
+      if (event.type === "usage" && data.summary) {
+        const summary = data.summary as UsageSummary;
+        const call = data.call as UsageCall | undefined;
+        setUsage((current) => ({
+          summary,
+          calls: call
+            ? [
+                call,
+                ...(current?.calls ?? []).filter((item) => item.id !== call.id),
+              ].slice(0, 50)
+            : (current?.calls ?? []),
+        }));
         return;
       }
       if (event.type === "state" && data.state) {
@@ -408,6 +439,30 @@ export function Workspace({
             <strong>{session.written_chapters}</strong>
             <span>/ {session.planned_chapters || "—"} 章</span>
           </div>
+          <button
+            type="button"
+            className="usage-chip"
+            onClick={() => setUsageOpen(true)}
+            aria-label="查看本书 Token 用量"
+            title="本书累计 Token 用量"
+          >
+            <span className="usage-chip__mark" aria-hidden="true">
+              量
+            </span>
+            <span className="usage-chip__text">
+              <strong>
+                {usage ? formatCompactNumber(usage.summary.total_tokens) : "—"}
+              </strong>
+              <em>
+                {usage && usage.summary.calls > 0
+                  ? `TOKENS · ${formatPercent(usage.summary.cache_hit_rate, 0)} 缓存`
+                  : "TOKENS"}
+              </em>
+            </span>
+            {activeJob && (
+              <span className="usage-chip__pulse" aria-hidden="true" />
+            )}
+          </button>
           <Button
             variant="ghost"
             size="sm"
@@ -512,6 +567,13 @@ export function Workspace({
         onClose={() => setGuidanceOpen(false)}
         onSaved={onSession}
         notify={notify}
+      />
+      <TokenUsageDialog
+        open={usageOpen}
+        report={usage}
+        demo={Boolean(config?.fake_llm)}
+        activeJob={activeJob}
+        onClose={() => setUsageOpen(false)}
       />
     </div>
   );

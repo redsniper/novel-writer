@@ -12,6 +12,7 @@ import type {
   ProofreadResult,
   StoryBrief,
   StoryOverview,
+  UsageReport,
   WritingGuidance,
 } from "./types";
 
@@ -109,6 +110,8 @@ export const api = {
     ),
   getJobs: (sid: string) =>
     request<{ jobs: JobRecord[] }>(`/sessions/${sid}/jobs`).then((r) => r.jobs),
+  getUsage: (sid: string, limit = 50) =>
+    request<UsageReport>(`/sessions/${sid}/usage?limit=${limit}`),
   getArtifact: <T>(sid: string, kind: string) =>
     request<{ kind: string; artifact: T | null }>(
       `/sessions/${sid}/artifacts/${kind}`,

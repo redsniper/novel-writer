@@ -86,6 +86,19 @@ async function main() {
     assert.match(await page.locator('.workspace-title__name').innerText(), /雾港|长篇/);
     await shot('01-ideas.png');
 
+    // Token ledger: the intake call must be visible and open from the title bar.
+    assert.notEqual(
+      (await page.locator('.usage-chip__text strong').innerText()).trim(),
+      '—',
+    );
+    await click('查看本书 Token 用量');
+    await hasText('本书用量');
+    await hasText('按阶段');
+    await hasText('需求梳理');
+    await shot('01b-usage.png');
+    await page.locator('.modal').getByRole('button', { name: '关闭' }).last().click();
+    await wait(350);
+
     // Optional writing guidance: the dialog must be usable and persist counts.
     await click('写作约束', true);
     await page

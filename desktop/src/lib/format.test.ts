@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { countWords, formatBytes, splitTags, stageIndex, toLines } from "./format";
+import {
+  countWords,
+  formatBytes,
+  formatClock,
+  formatCompactNumber,
+  formatDuration,
+  formatPercent,
+  splitTags,
+  stageIndex,
+  toLines,
+} from "./format";
 
 describe("format helpers", () => {
   it("counts Chinese characters and Latin words", () => {
@@ -25,5 +35,17 @@ describe("format helpers", () => {
   it("maps stages to stable indices", () => {
     expect(stageIndex("ideas")).toBe(0);
     expect(stageIndex("publish")).toBe(6);
+  });
+
+  it("formats token ledger values", () => {
+    expect(formatCompactNumber(1234)).toBe("1,234");
+    expect(formatCompactNumber(12345)).toBe("1.2万");
+    expect(formatPercent(0.625)).toBe("62.5%");
+    expect(formatPercent(0.625, 0)).toBe("63%");
+    expect(formatDuration(0)).toBe("<1 ms");
+    expect(formatDuration(850)).toBe("850 ms");
+    expect(formatDuration(12500)).toBe("12.5 s");
+    expect(formatDuration(125000)).toBe("2 分 5 秒");
+    expect(formatClock("2026-01-01T12:34:00Z")).toMatch(/^\d{2}:\d{2}$/);
   });
 });

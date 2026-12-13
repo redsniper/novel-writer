@@ -10,7 +10,13 @@ from __future__ import annotations
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StringConstraints,
+    computed_field,
+    model_validator,
+)
 
 from ..config import SCHEMA_VERSION, utc_now
 
@@ -523,6 +529,112 @@ class JobRecord(BaseModel):
     started_at: str = ""
     finished_at: str = ""
     result: dict = Field(default_factory=dict)
+
+
+class TokenUsage(BaseModel):
+    """Token counts reported by a runtime for one model call.
+
+    ``input_tokens`` includes both cache hits and cache misses, following the
+    provider's prompt-token accounting. Demo mode fills the same shape with
+    character-based estimates and sets ``estimated``.
+    """
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_hit_tokens: int = 0
+    cache_miss_tokens: int = 0
+    estimated: bool = False
+    model: str = ""
+
+
+class UsageRecord(BaseModel):
+    """One persisted model call in a project's usage ledger."""
+
+    id: str
+    session_id: str
+    job_id: str = ""
+    stage: str = ""
+    purpose: str = ""
+    model: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_hit_tokens: int = 0
+    cache_miss_tokens: int = 0
+    duration_ms: int = 0
+    estimated: bool = False
+    created_at: str = Field(default_factory=utc_now)
+
+    @computed_field
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+    @computed_field
+    @property
+    def cache_hit_rate(self) -> float:
+        if self.input_tokens <= 0:
+            return 0.0
+        return round(self.cache_hit_tokens / self.input_tokens, 4)
+
+
+class UsageStageSummary(BaseModel):
+    """Accumulated usage for one stage of one book."""
+
+    stage: str
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_hit_tokens: int = 0
+    cache_miss_tokens: int = 0
+    duration_ms: int = 0
+    estimated_calls: int = 0
+
+    @computed_field
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+    @computed_field
+    @property
+    def cache_hit_rate(self) -> float:
+        if self.input_tokens <= 0:
+            return 0.0
+        return round(self.cache_hit_tokens / self.input_tokens, 4)
+
+
+class UsageSummary(BaseModel):
+    """Accumulated usage for one book across every model call."""
+
+    session_id: str
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_hit_tokens: int = 0
+    cache_miss_tokens: int = 0
+    duration_ms: int = 0
+    estimated_calls: int = 0
+    model: str = ""
+    updated_at: str = ""
+    by_stage: list[UsageStageSummary] = Field(default_factory=list)
+
+    @computed_field
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+    @computed_field
+    @property
+    def cache_hit_rate(self) -> float:
+        if self.input_tokens <= 0:
+            return 0.0
+        return round(self.cache_hit_tokens / self.input_tokens, 4)
+
+
+class UsageReport(BaseModel):
+    """Summary plus the newest calls, as shown in the token ledger."""
+
+    summary: UsageSummary
+    calls: list[UsageRecord] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------

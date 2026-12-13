@@ -182,6 +182,17 @@ async def get_jobs(session_id: str, request: Request, _: None = Depends(require_
     return {"jobs": [j.model_dump(mode="json") for j in jobs]}
 
 
+@router.get("/sessions/{session_id}/usage")
+async def get_usage(
+    session_id: str,
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200),
+    _: None = Depends(require_token),
+):
+    report = services(request).get_usage(session_id, limit=limit)
+    return report.model_dump(mode="json")
+
+
 # ---------------------------------------------------------------------------
 # Intake / chat / stage actions
 # ---------------------------------------------------------------------------
@@ -469,6 +480,7 @@ async def session_events(
     queue = svc.bus.subscribe(session_id)
     state = svc.get_state(session_id)
     jobs = svc.jobs.jobs_for_session(session_id)[:20]
+    usage = svc.get_usage(session_id, limit=50)
     recent = svc.bus.recent(session_id)
 
     def pack(event_type: str, data: dict, event_id: str = "") -> str:
@@ -483,6 +495,7 @@ async def session_events(
                 {
                     "state": state.model_dump(mode="json"),
                     "jobs": [j.model_dump(mode="json") for j in jobs],
+                    "usage": usage.model_dump(mode="json"),
                     "recent": recent,
                 },
             )
